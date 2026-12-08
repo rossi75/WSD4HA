@@ -9,12 +9,15 @@ If WSD4HA (or HomeAssistant) is being restarted, it looses its knowledge about a
 WSD4HA only supports IPv4
 
 ## Tested/confirmed scanners
-|  Brand  |   Type  | WSD-register | scan from device | scan from GUI |
-|:-------:|:-------:|:------------:|:----------------:|:-------------:|
-| Samsung | C480W   | yes          | yes              | ?             |
-| Samsung | C480FW  | yes          | yes              | not tested    |
-| HP      | DJ2800  | yes          | no               | ?             |
-| HP      | DJ3057A | ?            | ?                | ?             |
+|  Brand  |   Type  | WSD auto-enabled? | WSD-register | scan from device | scan from GUI |
+|:-------:|:-------:|:-----------------:|:------------:|:----------------:|:-------------:|
+| Samsung | C480W   | yes               | yes          | yes              | ?             |
+| Samsung | C480FW  | yes               | yes          | yes              | not tested    |
+| HP      | DJ2800  | no                | yes          | no               | ?             |
+| HP      | DJ3057A | ?                 | ?            | ?                | ?             |
+
+If WSD is not enabled by default in the scanners config, you need to enable this in the scanners configuration. Either via the app or the scanners Web-GUI
+
 
 ## Where is YOUR scanner?
 If you want to get added a specific MFD, leave me a wireshark from your windows (!) 7/8/10/11. It may be filtered for your scanners IP and must contain
