@@ -9,8 +9,11 @@ If WSD4HA (or HomeAssistant) is being restarted, it looses its knowledge about a
 WSD4HA only supports IPv4
 
 ## Tested/confirmed scanners
-- Samsung C480W
-- Samsung C460FW
+|  Brand  |  Type  | WSD-register | scan from device | scan from GUI |
+|:-------:|:------:|:------------:|:----------------:|:-------------:|
+| Samsung | C480W  | yes          | yes              | ?             |
+| Samsung | C480FW | yes          | yes              | not tested    |
+| HP      | DJ2800 | yes          | no               | ?             |
 
 ## Where is YOUR scanner?
 If you want to get added a specific MFD, leave me a wireshark from your windows (!) 7/8/10/11. It may be filtered for your scanners IP and must contain
