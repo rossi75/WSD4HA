@@ -14,7 +14,7 @@ WSD4HA only supports IPv4
 | Samsung | C480W   | yes               | yes          | yes              | ?             |         |
 | Samsung | C480FW  | yes               | yes          | yes              | not tested    |         |
 | HP      | DJ2800  | no                | yes          | no               | ?             |         |
-| HP      | DJ3057A | no WSD possible   | no           | no               | no            | missing wscn:ScanDeviceType in Hello message |
+| HP      | DJ3057A | no WSD possible   | no           | no               | no            | no wscn:ScanDeviceType in Hello message |
 
 If WSD is not enabled by default in the scanners config, you need to enable this in the scanners configuration. Either via the app or the scanners Web-GUI
 
