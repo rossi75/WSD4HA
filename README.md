@@ -9,12 +9,13 @@ If WSD4HA (or HomeAssistant) is being restarted, it looses its knowledge about a
 WSD4HA only supports IPv4
 
 ## Tested/confirmed scanners
-|  Brand  |   Type  | WSD auto-enabled? | WSD-register | scan from device | scan from GUI | Remarks |
-|:-------:|:-------:|:-----------------:|:------------:|:----------------:|:-------------:|---------|
-| Samsung | C480W   | yes               | yes          | yes              | ?             |         |
-| Samsung | C480FW  | yes               | yes          | yes              | not tested    |         |
-| HP      | DJ2800  | no                | yes          | no               | ?             |         |
-| HP      | DJ3057A | no WSD possible   | no           | no               | no            | no wscn:ScanDeviceType in Hello message |
+|  Brand  |   Type  | WSD auto-enabled? | WSD-register | scan from device  | scan from GUI | Remarks |
+|:-------:|:-------:|:-----------------:|:------------:|:-----------------:|:-------------:|---------|
+| Samsung | C480W   | yes               | yes          | yes               | ?             |         |
+| Samsung | C480FW  | yes               | yes          | yes               | not tested    |         |
+| HP      | DJ2800  | no                | yes          | no                | ?             |         |
+| HP      | DJ3057A | no WSD possible   | no           | no                | no            | no wscn:ScanDeviceType in Hello message |
+| Canon   | TS8150  | yes               | yes          | yes, see remark   | ?             | needs to be enabled in the settings before usage |
 
 If WSD is not enabled by default in the scanners config, you need to enable this in the scanners configuration. Either via the app or the scanners Web-GUI
 
