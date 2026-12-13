@@ -3,16 +3,18 @@ import asyncio
 from aiohttp import web
 from pathlib import Path
 import datetime
-import socket
 import logging
-import sys
-import re
-import xml.etree.ElementTree as ET
-import subprocess
-from config import OFFLINE_TIMEOUT, SCAN_FOLDER, HTTP_PORT, MAX_FILES, NOTIFY_PORT
-#from globals import LISTENING_UDP_3702_WSD, LISTENING_TCP_5357_NOTIFY, SCANNERS, SCAN_JOBS, logger
 import globals
+import re
+import socket
+import subprocess
+import sys
+import uuid
+import xml.etree.ElementTree as ET
+from config import SCAN_PATH
+from globals import OFFLINE_TIMEOUT, SCAN_FOLDER, HTTP_PORT, MAX_FILES, NOTIFY_PORT
 from parse import parse_notify_msg
+from scanner import Scan_Jobs
 from tools import find_scanner_by_endto_addr
 from scan_job import run_scan_job
 
@@ -26,7 +28,6 @@ async def download_file(request):
 
     if not os.path.isfile(filepath):
         raise web.HTTPNotFound(text="File not found")
-#        return "File not found", 404
 
     return web.FileResponse(path=filepath, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
@@ -97,26 +98,54 @@ async def rename_file(request):
         raise web.HTTPInternalServerError(text=str(e))
     raise web.HTTPFound("/")
 
+# ---------------- start a scan from GUI ----------------
+# http://homeassistant:8110/uuid
+async def scan_from_gui(request):
+    scanner_uuid = request.match_info["uuid"]
+    globals.logger.info(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [SERVER:scan_from_gui] received scan task from gui for uuid {scanner_uuid}")
+
+    if scanner_uuid not in globals.SCANNERS:
+        globals.logger.warning(f"[SERVER:scan_from_gui] unknown scanner {scanner_uuid!r}")
+        raise web.HTTPNotFound(text="Unknown scanner")
+
+    scanjob_identifier = str(uuid.uuid4())
+    globals.logger.info(f"starting GUI scan {scanjob_identifier} on scanner {scanner_uuid}")
+    globals.SCAN_JOBS[scanjob_identifier] = Scan_Jobs(scanjob_identifier, scanner_uuid, "Platen", origin="gui")
+
+    globals.logger.info(f"scheduling scan job {scanjob_identifier} for scanner {globals.SCANNERS[scanner_uuid].friendly_name or scanner_uuid}")
+    loop = asyncio.get_event_loop()
+    loop.call_soon(asyncio.create_task, run_scan_job(scanjob_identifier))
+    globals.logger.debug(f"task should start soon...!")
+
+    raise web.HTTPFound("/")
+
+    return web.Response(status=202, text="Alles juut")
+
+
 # ---------------- HTTP Server ----------------
 async def start_http_server():
     globals.logger.info(f"[SERVER:start_http] configuring HTTP Server for UI on Port {HTTP_PORT}")
     app = web.Application()
     app.router.add_get("/", status_page)
-    globals.logger.info("   ---> added endpoint /")
+    globals.logger.debug("   ---> added endpoint /")
     app.router.add_get("/download/{filename}", download_file)
-    globals.logger.info("   ---> added endpoint /download/{filename}")
+    globals.logger.debug("   ---> added endpoint /download/{filename}")
     app.router.add_get("/delete/{filename}", delete_file)
-    globals.logger.info("   ---> added endpoint /delete/{filename}")
+    globals.logger.debug("   ---> added endpoint /delete/{filename}")
     app.router.add_get("/pin/{uuid}", pin_scanner_handler)
-    globals.logger.info("   ---> added endpoint /pin/{uuid}")
+    globals.logger.debug("   ---> added endpoint /pin/{uuid}")
     app.router.add_get("/unpin/{uuid}", unpin_scanner_handler)
-    globals.logger.info("   ---> added endpoint /unpin/{uuid}")
+    globals.logger.debug("   ---> added endpoint /unpin/{uuid}")
     app.router.add_get("/rename/{oldname}/{newname}", rename_file)
-    globals.logger.info("   ---> added endpoint /rename/{oldname}/{newname}")
+    globals.logger.debug("   ---> added endpoint /rename/{oldname}/{newname}")
+    app.router.add_post("/scan/{uuid}", scan_from_gui)
+    globals.logger.debug("   ---> added endpoint /scan/{uuid}")
     runner = web.AppRunner(app)
     await runner.setup()
     globals.logger.debug(f"   ---> runner.setup().web.AppRunner(app)")
-    
+    for route in app.router.routes():
+        globals.logger.debug(f"routes registered: {route.method} {route.resource.canonical}")    
+
     # An alle Interfaces binden (0.0.0.0) -> wichtig für Docker / HA
     site = web.TCPSite(runner, "0.0.0.0", HTTP_PORT)
     await site.start()
@@ -151,7 +180,14 @@ async def status_page(request):
         scanner_list += (f"<td style='text-align:center;'>{pin_button}</td>")
         scanner_list += f"<td style='text-align:center;'>{s.friendly_name}</td>"
         scanner_list += f"<td style='text-align:center;'>{s.ip}<br>{s.mac if s.mac else ''}</td>"
-        scanner_list += f"<td style='text-align:center;'>{s.state.value}<br>"
+        state_color = {
+            globals.STATE.ONLINE:      "#a5d6a7",   # green
+            globals.STATE.ONLINE_BUSY: "#a5d6a7",
+            globals.STATE.ABSENT:      "#ffcc80",   # orange
+            globals.STATE.ERROR:       "#ef9a9a",   # red
+        }.get(s.state)
+        state_style = f"background-color:{state_color};" if state_color else ""
+        scanner_list += f"<td style='text-align:center;{state_style}'>{s.state.value}<br>"
         scanner_list += f"{s.subscription_last_seen.strftime('%Y-%m-%d %H:%M:%S') if s.subscription_last_seen else ''}</td>"
         if s.online_since is not None:
             scanner_list += f"<td style='text-align:center;'>{s.online_since.strftime('%Y-%m-%d %H:%M:%S')}<br>"
@@ -159,11 +195,19 @@ async def status_page(request):
             scanner_list += f"<td style='text-align:center;'>{s.online_since}<br>"
         scanner_list += f"{s.last_seen.strftime('%Y-%m-%d %H:%M:%S')}<br>"
         scanner_list += f"{s.remove_after.strftime('%Y-%m-%d %H:%M:%S') if s.remove_after else ''}</td>"
-        scanner_list += f"<td style='text-align:center;'>{s.uuid}<br>"
-        scanner_list += f"{s.xaddr if s.xaddr else ''}</td>"
-        scanner_list += f"<td style='text-align:center;'>{s.subscription_id if s.subscription_id else ''}<br>"
-        scanner_list += f"{s.end_to_addr if s.end_to_addr else ''}<br>"
-        scanner_list += f"{s.destination_token if s.destination_token else ''}</td>"
+        scanner_list += (
+            f"<td style='text-align:center;'>"
+            f"<form method='post' action='scan/{s.uuid}' style='margin:0;'>"
+            f"<button type='submit' title='Start scan'>🖨️</button>"
+            f"</form>"
+            f"</td>"
+        )
+        if globals.DEBUG:
+            scanner_list += f"<td style='text-align:center;'>{s.uuid}<br>"
+            scanner_list += f"{s.xaddr if s.xaddr else ''}</td>"
+            scanner_list += f"<td style='text-align:center;'>{s.subscription_id if s.subscription_id else ''}<br>"
+            scanner_list += f"{s.end_to_addr if s.end_to_addr else ''}<br>"
+            scanner_list += f"{s.destination_token if s.destination_token else ''}</td>"
         scanner_list += f"<td style='text-align:center;'>{s.manufacturer if s.manufacturer else ''}<br>"
         scanner_list += f"{s.model if s.model else ''}</td>"
         scanner_list += f"<td style='text-align:center;'>{s.firmware if s.firmware else ''}<br>"
@@ -175,7 +219,8 @@ async def status_page(request):
     for j in globals.SCAN_JOBS.values():
         job_list += "<tr style='color:{color}'>"
         job_list += f"<td style='text-align:center;'>{j.scanjob_identifier}</td>"
-        job_list += f"<td style='text-align:center;'>{j.input_source}</td>"
+        job_list += f"<td style='text-align:center;'>{j.input_source}<br>"
+        job_list += f"{j.origin}</td>"
         job_list += f"<td style='text-align:center;'>{j.scan_from_uuid}<br>"
         job_list += f"{j.xaddr}<br>"
         job_list += f"{j.subscription_identifier}<br>"
@@ -188,15 +233,15 @@ async def status_page(request):
         job_list += "</tr>"
 
     # Dateien
-    files = sorted(SCAN_FOLDER.iterdir(), key=lambda f: f.stat().st_mtime, reverse=True)[:MAX_FILES]
+    files = sorted(SCAN_PATH.iterdir(), key=lambda f: f.stat().st_mtime, reverse=True)[:MAX_FILES]
     file_list = ''
-    globals.logger.info(f"files from {SCAN_FOLDER}:")
+    globals.logger.debug(f"files from {SCAN_PATH}:")
     for f in files:
         stat = f.stat()
         timestamp = datetime.datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M:%S")
         size_kb = stat.st_size / 1024
-        filepath = f"{SCAN_FOLDER}/{f.name}"
-        globals.logger.info(f"{timestamp}, {size_kb:.1f} kB, {filepath}")
+        filepath = f"{SCAN_PATH}/{f.name}"
+        globals.logger.debug(f"{timestamp}, {size_kb:.1f} kB, {filepath}")
         file_list += (
             f"<tr>"
             f"<td><a href='/download/{f.name}'>{f.name}</a></td>"
@@ -222,10 +267,15 @@ async def status_page(request):
         if globals.LISTENING_TCP_5357_NOTIFY
         else "lightgray"
     )
-    globals.logger.info(f"udp_3702_wsd={globals.LISTENING_UDP_3702_WSD}, tcp_5357_notify={globals.LISTENING_TCP_5357_NOTIFY}")
+    globals.logger.debug(f"udp_3702_wsd={globals.LISTENING_UDP_3702_WSD}, tcp_5357_notify={globals.LISTENING_TCP_5357_NOTIFY}")
 
-    
+    th_scanner_debug = (
+        "<th>UUID<br>XADDR</th>"
+        "<th>Subscr ID<br>Subscr EndToAddr<br>Destination Token</th>"
+    ) if globals.DEBUG else ""
+
     globals.logger.debug(f"   ---> probably delivering http-response")
+
     return web.Response(text=f"""
         <html>
         <head>
@@ -255,20 +305,25 @@ async def status_page(request):
         </head>
         <body>
             <h1>WSD4HA seems to be running</h1>
-            <span
-                title="UDP 3702 Discovery"
-                style="display:inline-block;width:14px;height:14px;border:1px solid black;border-radius:50%;background:{statuscolor_udp_3702_wsd};">
-            </span>
-            WSD
-            &nbsp;
-            <span
-                title="TCP 5357 Notify"
-                style="display:inline-block;width:14px;height:14px;border:1px solid black;border-radius:50%;background:{statuscolor_tcp_5357_notify};">
-            </span>
-            Notify
+            <div style="display:inline-flex;align-items:center;gap:24px;padding:6px 12px;background-color:#f2f2f2;border:1px solid #ddd;">
+                <div>
+                    <span
+                        title="UDP 3702 Discovery"
+                        style="display:inline-block;vertical-align:middle;width:14px;height:14px;border:1px solid black;border-radius:50%;background:{statuscolor_udp_3702_wsd};">
+                    </span>
+                    WSD
+                    &nbsp;
+                    <span
+                        title="TCP 5357 Notify"
+                        style="display:inline-block;vertical-align:middle;width:14px;height:14px;border:1px solid black;border-radius:50%;background:{statuscolor_tcp_5357_notify};">
+                    </span>
+                    Notify
+                </div>
+                <div>Version {globals.VERSION}</div>
+            </div>
             <h2>Active Scanners:</h2>
             <table>
-                <tr><th>Pin</th><th>Name</th><th>IP<br>[MAC]</th><th>State<br>Last Subscr</th><th>Online since<br>Last seen<br>[Remove after]</th><th>UUID<br>XADDR</th><th>Subscr ID<br>Subscr EndToAddr<br>Destination Token</th><th>Manufacturer<br>Model</th><th>Firmware<br>Serial</th></tr>
+                <tr><th>Pin</th><th>Name</th><th>IP<br>[MAC]</th><th>State<br>Last Subscr</th><th>Online since<br>Last seen<br>[Remove after]</th><th>Scan</th>{th_scanner_debug}<th>Manufacturer<br>Model</th><th>Firmware<br>Serial</th></tr>
                 {scanner_list}
             </table>
             <h2>List of Scans:</h2>
@@ -314,6 +369,7 @@ async def start_notify_server():
     globals.logger.info(f"***************************************************************************************************************")
     globals.logger.info(f"*                                                E V E N T S                                                  *")
     globals.logger.info(f"***************************************************************************************************************")
+
 # ---------------- NOTIFY handler ----------------
 # Fängt alles hinter / ab, z.B. /6ccf7716-4dc8-47bf-aca4-5a2ae5a959ca
 routes = web.RouteTableDef()

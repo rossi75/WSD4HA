@@ -16,7 +16,6 @@ from datetime import timedelta
 from globals import SCANNERS, SCAN_JOBS, NAMESPACES, STATE, logger
 from scanner import Scanner, Scan_Jobs
 from tools import list_scanners, pick_best_xaddr, calc_w3c_duration
-#import re
 from email import message_from_bytes
 from email.policy import default
 
@@ -96,7 +95,7 @@ def parse_probe(xml: str, probed_uuid: str):
             SCANNERS[probe_uuid] = Scanner(uuid=probe_uuid, ip=SCANNERS[probed_uuid].ip, xaddr=xaddr)
             SCANNERS[probe_uuid].state = STATE.PROBE_PARSED                       # das neue Gerät > hat die Probe bestanden, wird nun weiter konnektiert
             SCANNERS[probed_uuid].update()                                    # das alte Gerät > ist weiterhin online, wird nicht mehr bearbeitet
-            marry_endpoints(probed_uuid, probe_uuid)
+#            marry_endpoints(probed_uuid, probe_uuid)
             logger.info(f"[WSD:probe_parser] Discovered new scanner endpoint with {probe_uuid} @ {SCANNERS[probed_uuid].ip} as child from {probed_uuid}")
         else:
             if SCANNERS[probed_uuid].subscription_last_seen is not None:
@@ -108,6 +107,7 @@ def parse_probe(xml: str, probed_uuid: str):
             logger.debug(f"[WSD:probe_parser] Updated scanner {SCANNERS[probed_uuid].friendly_name or probed_uuid} @ {SCANNERS[probed_uuid].ip}   --->   xaddr: {xaddr}")
 
     list_scanners()
+
 
 # ---------------- Transfer/GET Parser ----------------
 def parse_transfer_get(xml_body, tf_g_uuid):
@@ -168,6 +168,7 @@ def parse_transfer_get(xml_body, tf_g_uuid):
     logger.debug(f"   ---> MD: {SCANNERS[tf_g_uuid].model}")
 
     SCANNERS[tf_g_uuid].state = STATE.TF_GET_PARSED
+
 
 # ---------------- Subscribe Parser ----------------
 def parse_subscribe(subscr_uuid, xml_body):
@@ -281,26 +282,41 @@ def parse_notify_msg(notifier_uuid, xml):
             subscr_identifier = subscr_identifier.replace("urn:", "")
         if subscr_identifier.startswith("uuid:"):
             subscr_identifier = subscr_identifier.replace("uuid:", "")
-    
+    else:
+        subscr_identifier = "no subscr_identifier found"
+
     action_elem = root.find(".//wsa:Action", NAMESPACES)
     if action_elem is not None and action_elem.text:
         action = action_elem.text.split("/")[-1]  # → "Hello|Bye|Probe"
+    else:
+        action = "no action found"
 
     client_context_elem = root.find(".//wscn:ClientContext", NAMESPACES)
     if client_context_elem is not None and client_context_elem.text:
         client_context = client_context_elem.text.strip()
+    else:
+        client_context = "no client_context found"
 
+    scanjob_identifer = ""
     scanjob_identifier_elem = root.find(".//wscn:ScanIdentifier", NAMESPACES)
     if scanjob_identifier_elem is not None and scanjob_identifier_elem.text:
         scanjob_identifier = scanjob_identifier_elem.text.strip()
+    else:
+        scanjob_identifier = "no scanjob_identifier found"
+        return None                                                   # Ohne Scanjob Identifier müssen wir zwangsläufig abbrechen
     
     input_source_elem = root.find(".//wscn:InputSource", NAMESPACES)
     if input_source_elem is not None and input_source_elem.text:
         input_source = input_source_elem.text.strip()
+    else:
+        input_source = "no input_source found"
+
+    origin = "notify"
 
     logger.debug(f"   --->        Notify UUID: {notifier_uuid}")
     logger.debug(f"   --->   *Subscription ID: {subscr_identifier}")
     logger.debug(f"   --->             Action: {action}")
+    logger.debug(f"   --->             Origin: {origin}")
     logger.debug(f"   --->    *Client Context: {client_context}")
     logger.debug(f"   ---> Scanjob Identifier: {scanjob_identifier}")
     logger.debug(f"   --->       Input Source: {input_source}")
@@ -309,7 +325,7 @@ def parse_notify_msg(notifier_uuid, xml):
     if action == "ScanAvailableEvent":
         if scanjob_identifier not in SCAN_JOBS:
             logger.info(f"+++   surprising News, it seems Scanner {SCANNERS[notifier_uuid].friendly_name or notifier_uuid} @ {SCANNERS[notifier_uuid].ip} has a document for us to scan. Let's go and grab it !   +++")
-            SCAN_JOBS[scanjob_identifier] = Scan_Jobs(scanjob_identifier, notifier_uuid, input_source)         # ==> hier wird der Task erstellt für um das Ticket und das Bild abzuholen
+            SCAN_JOBS[scanjob_identifier] = Scan_Jobs(scanjob_identifier, notifier_uuid, input_source, origin)         # ==> hier wird der Task erstellt für um das Ticket und das Bild abzuholen
 #            SCANNERS[notifier_uuid].update()
         else:
             logger.info(f"the job that should be added [{scanjob_identifier}] is still in the list")
@@ -319,6 +335,7 @@ def parse_notify_msg(notifier_uuid, xml):
         return None
 
     return scanjob_identifier
+
     
 # ---------------- Status Parser ----------------
 def parse_get_scanner_elements_state(scanjob_identifier, xml):
@@ -349,7 +366,6 @@ def parse_get_scanner_elements_state(scanjob_identifier, xml):
             return False
 
     return True
-
 
 
 # ---------------- Scanner Configuration Parser ----------------
@@ -519,8 +535,68 @@ def parse_get_scanner_elements_default_ticket(scanjob_identifier, xml):
 
     return True
 
+
+# ---------------- parse validate Scan ticket Response ----------------
+def parse_validate_scan_ticket(scanjob_identifier, xml: str):
+    logger.info(f"[PARSE:validate_scan_ticket] validating scan Ticket for {SCANNERS[SCAN_JOBS[scanjob_identifier].scan_from_uuid].friendly_name or SCAN_JOBS[scanjob_identifier].scan_from_uuid} @ {SCANNERS[SCAN_JOBS[scanjob_identifier].scan_from_uuid].ip}")
+    logger.debug(f"   XML:\n{xml}")
+
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError as e:
+        logger.warning(f"[PARSE:validate_scan_ticket] could not parse the answer ({e}), continuing without validation")
+        return True
+
+    valid_elem = root.find(".//wscn:ValidTicket", NAMESPACES)
+    if valid_elem is None or not valid_elem.text:
+        logger.warning("[PARSE:validate_scan_ticket] answer contains no ValidTicket element, continuing without validation")
+        return True
+
+    if valid_elem.text.strip().lower() == "true":
+        logger.info(" scanner accepted the scan ticket unchanged")
+        return True
+
+    # ticket not valid as sent: the scanner should tell us which values it would accept
+    valid_ticket = root.find(".//wscn:ValidScanTicket", NAMESPACES)
+    if valid_ticket is None:
+        logger.error("[PARSE:validate_scan_ticket] ticket is invalid and the scanner did not state what to change")
+        job.state = STATE.SCAN_FAILED
+        return False
+
+    logger.warning("[PARSE:validate_scan_ticket] scanner does not accept the ticket unchanged, adopting its corrections")
+    dp = "wscn:DocumentParameters/"
+    front = dp + "wscn:MediaSides/wscn:MediaFront/"
+    corrections = {
+        "DocPar_FileFormat":         dp + "wscn:Format",
+        "DocPar_ImagesToTransfer":   dp + "wscn:ImagesToTransfer",
+        "input_source":              dp + "wscn:InputSource",
+        "DocPar_InputWidth":         dp + "wscn:InputSize/wscn:InputMediaSize/wscn:Width",
+        "DocPar_InputHeight":        dp + "wscn:InputSize/wscn:InputMediaSize/wscn:Height",
+        "DocPar_ExposureContrast":   dp + "wscn:Exposure/wscn:ExposureSettings/wscn:Contrast",
+        "DocPar_ExposureBrightness": dp + "wscn:Exposure/wscn:ExposureSettings/wscn:Brightness",
+        "DocPar_ScalingWidth":       dp + "wscn:Scaling/wscn:ScalingWidth",
+        "DocPar_ScalingHeight":      dp + "wscn:Scaling/wscn:ScalingHeight",
+        "DocPar_Rotation":           dp + "wscn:Rotation",
+        "DocPar_RegionXOffset":      front + "wscn:ScanRegion/wscn:ScanRegionXOffset",
+        "DocPar_RegionYOffset":      front + "wscn:ScanRegion/wscn:ScanRegionYOffset",
+        "DocPar_RegionWidth":        front + "wscn:ScanRegion/wscn:ScanRegionWidth",
+        "DocPar_RegionHeight":       front + "wscn:ScanRegion/wscn:ScanRegionHeight",
+        "DocPar_ColorProcessing":    front + "wscn:ColorProcessing",
+        "DocPar_ResolutionWidth":    front + "wscn:Resolution/wscn:Width",
+        "DocPar_ResolutionHeight":   front + "wscn:Resolution/wscn:Height",
+    }
+    for attr, path in corrections.items():
+        elem = valid_ticket.find(path, NAMESPACES)
+        if elem is not None and elem.text and elem.text.strip():
+            new_value = elem.text.strip()
+            if str(getattr(job, attr)) != new_value:
+                logger.info(f"   ---> scanner corrected {attr}: {getattr(job, attr)!r} -> {new_value!r}")
+                setattr(job, attr, new_value)
+
+    return True
+
+
 # ---------------- parse create Scan Job Response ----------------
-#async def parse_create_scan_job_response(scan_identifier, xml: str) -> bool:
 def parse_create_scan_job(scanjob_identifier, xml: str):
     """Parst die Antwort vom Scanner und speichert Werte in SCAN_JOBS."""
     logger.info(f"[PARSE:sj_ticket] parsing ticket request for {scanjob_identifier} from {SCANNERS[SCAN_JOBS[scanjob_identifier].scan_from_uuid].friendly_name or SCAN_JOBS[scanjob_identifier].scan_from_uuid} @ {SCANNERS[SCAN_JOBS[scanjob_identifier].scan_from_uuid].ip}")

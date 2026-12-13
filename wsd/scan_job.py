@@ -20,7 +20,7 @@ async def run_scan_job(scanjob_identifier: str):
     if scanjob_identifier not in SCAN_JOBS:
         logger.warning(f"could not find any existing job with ID {scanjob_identifier}. Skipping request")
         SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED   ## das wird fehlschlagen weil es die scanjob-ID ja nicht gibt !!
-        return
+        return False
 
     # GetScannerElements[State] before requesting a ticket, do nothing while not in IDLE
     SCAN_JOBS[scanjob_identifier].state == STATE.REQ_SCAN_STATE

@@ -169,6 +169,9 @@ TEMPLATE_GET_SCANNER_ELEMENTS_CONFIGURATION = """<?xml version="1.0" encoding="u
         <wsa:From>
             <wsa:Address>urn:uuid:{from_uuid}</wsa:Address>
             </wsa:From>
+        <wsa:ReplyTo>
+            <wsa:Address>http://schemas.xmlsoap.org/ws/2004/08/addressing/role/anonymous</wsa:Address>
+        </wsa:ReplyTo>
         </soap:Header>
     <soap:Body>
         <sca:GetScannerElementsRequest>
@@ -180,31 +183,6 @@ TEMPLATE_GET_SCANNER_ELEMENTS_CONFIGURATION = """<?xml version="1.0" encoding="u
     </soap:Envelope>
 """
 
-_TEMPLATE_GET_SCANNER_ELEMENTS_CONFIGURATION = """<?xml version="1.0" encoding="utf-8"?>
-<soap:Envelope
-    xmlns:soap="http://www.w3.org/2003/05/soap-envelope"
-    xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing"
-    xmlns:sca="http://schemas.microsoft.com/windows/2006/08/wdp/scan">
-    <soap:Header>
-        <wsa:To>{xaddr}</wsa:To>
-        <wsa:Action>http://schemas.microsoft.com/windows/2006/08/wdp/scan/GetScannerElements</wsa:Action>
-        <wsa:MessageID>urn:uuid:{msg_id}</wsa:MessageID>
-        <wsa:From>
-            <wsa:Address>urn:uuid:{from_uuid}</wsa:Address>
-            </wsa:From>
-        </soap:Header>
-        <wsa:ReplyTo>
-            <wsa:Address>http://schemas.xmlsoap.org/ws/2004/08/addressing/role/anonymous</wsa:Address>
-            </wsa:ReplyTo>
-    <soap:Body>
-        <sca:GetScannerElementsRequest>
-            <sca:RequestedElements>
-                <sca:Name>sca:ScannerConfiguration</sca:Name>
-                </sca:RequestedElements>
-            </sca:GetScannerElementsRequest>
-        </soap:Body>
-    </soap:Envelope>
-"""
 
 ################################################################################
 # TEMPLATE_GET_SCANNER_ELEMENTS_STATE
@@ -226,31 +204,9 @@ TEMPLATE_GET_SCANNER_ELEMENTS_STATE = """<?xml version="1.0" encoding="utf-8"?>
         <wsa:From>
             <wsa:Address>urn:uuid:{from_uuid}</wsa:Address>
             </wsa:From>
-        </soap:Header>
-    <soap:Body>
-        <sca:GetScannerElementsRequest>
-            <sca:RequestedElements>
-                <sca:Name>sca:ScannerStatus</sca:Name>
-                </sca:RequestedElements>
-            </sca:GetScannerElementsRequest>
-        </soap:Body>
-    </soap:Envelope>
-"""
-_TEMPLATE_GET_SCANNER_ELEMENTS_STATE = """<?xml version="1.0" encoding="utf-8"?>
-<soap:Envelope
-    xmlns:soap="http://www.w3.org/2003/05/soap-envelope"
-    xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing"
-    xmlns:sca="http://schemas.microsoft.com/windows/2006/08/wdp/scan">
-    <soap:Header>
-        <wsa:To>{xaddr}</wsa:To>
-        <wsa:Action>http://schemas.microsoft.com/windows/2006/08/wdp/scan/GetScannerElements</wsa:Action>
-        <wsa:MessageID>urn:uuid:{msg_id}</wsa:MessageID>
-        <wsa:From>
-            <wsa:Address>urn:uuid:{from_uuid}</wsa:Address>
-            </wsa:From>
         <wsa:ReplyTo>
             <wsa:Address>http://schemas.xmlsoap.org/ws/2004/08/addressing/role/anonymous</wsa:Address>
-            </wsa:ReplyTo>
+        </wsa:ReplyTo>
         </soap:Header>
     <soap:Body>
         <sca:GetScannerElementsRequest>
@@ -281,6 +237,9 @@ TEMPLATE_GET_SCANNER_ELEMENTS_DEFAULT_TICKET = """<?xml version="1.0" encoding="
         <wsa:From>
             <wsa:Address>urn:uuid:{from_uuid}</wsa:Address>
             </wsa:From>
+        <wsa:ReplyTo>
+            <wsa:Address>http://schemas.xmlsoap.org/ws/2004/08/addressing/role/anonymous</wsa:Address>
+        </wsa:ReplyTo>
         </soap:Header>
     <soap:Body>
         <sca:GetScannerElementsRequest>
@@ -312,13 +271,12 @@ TEMPLATE_GET_SCANNER_ELEMENTS_DEFAULT_TICKET = """<?xml version="1.0" encoding="
 # DocPar_dpi_width
 # DocPar_dpi_height
 # ---------------------------------------------------------------------------------
-TEMPLATE_VALIDATE_SCAN_TICKET_DETAIL = """<?xml version="1.0" encoding="utf-8"?>
-<soap:Envelope
- xmlns:soap="http://www.w3.org/2003/05/soap-envelope"
- xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing"
- xmlns:sca="http://schemas.microsoft.com/windows/2006/08/wdp/scan">
+TEMPLATE_VALIDATE_SCAN_TICKET = """<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"
+               xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing"
+               xmlns:sca="http://schemas.microsoft.com/windows/2006/08/wdp/scan">
   <soap:Header>
-    <wsa:To>{to_addr}</wsa:To>
+    <wsa:To>{xaddr}</wsa:To>
     <wsa:Action>http://schemas.microsoft.com/windows/2006/08/wdp/scan/ValidateScanTicket</wsa:Action>
     <wsa:MessageID>urn:uuid:{msg_id}</wsa:MessageID>
     <wsa:ReplyTo>
@@ -332,53 +290,52 @@ TEMPLATE_VALIDATE_SCAN_TICKET_DETAIL = """<?xml version="1.0" encoding="utf-8"?>
     <sca:ValidateScanTicketRequest>
       <sca:ScanTicket>
         <sca:JobDescription>
-          <sca:JobName>Altbier</sca:JobName>
-          <sca:JobOriginatingUserName>Schnitzel</sca:JobOriginatingUserName>
-          <sca:JobInformation>Pommes</sca:JobInformation>
-        </sca:JobDescription>
+          <sca:JobName>Validating scan ticket</sca:JobName>
+          <sca:JobOriginatingUserName>Session for HomeAssistant</sca:JobOriginatingUserName>
+          <sca:JobInformation>Scanning from platen..</sca:JobInformation>
+          </sca:JobDescription>
         <sca:DocumentParameters>
-          <sca:Format sca:MustHonor="true">{DocPar_format}</sca:Format>
-          <sca:ImagesToTransfer sca:MustHonor="true">1</sca:ImagesToTransfer>
-          <sca:InputSource sca:MustHonor="true">{input_source}</sca:InputSource>
+          <sca:Format>{DocPar_FileFormat}</sca:Format>
+          <sca:ImagesToTransfer sca:MustHonor="true">{DocPar_ImagesToTransfer}</sca:ImagesToTransfer>
+          <sca:InputSource sca:MustHonor="true">{DocPar_InputSource}</sca:InputSource>
           <sca:InputSize sca:MustHonor="true">
             <sca:InputMediaSize>
-              <sca:Width>{DocPar_width}</sca:Width>
-              <sca:Height>{DocPar_height}</sca:Height>
-            </sca:InputMediaSize>
-          </sca:InputSize>
+              <sca:Width>{DocPar_InputWidth}</sca:Width>
+              <sca:Height>{DocPar_InputHeight}</sca:Height>
+              </sca:InputMediaSize>
+            </sca:InputSize>
           <sca:Exposure sca:MustHonor="true">
             <sca:ExposureSettings>
-              <sca:Contrast>{DocPar_contrast}</sca:Contrast>
-              <sca:Brightness>{DocPar_brightness}</sca:Brightness>
-            </sca:ExposureSettings>
-          </sca:Exposure>
+              <sca:Contrast>{DocPar_ExposureContrast}</sca:Contrast>
+              <sca:Brightness>{DocPar_ExposureBrightness}</sca:Brightness>
+              </sca:ExposureSettings>
+            </sca:Exposure>
           <sca:Scaling sca:MustHonor="true">
-            <sca:ScalingWidth>100</sca:ScalingWidth>
-            <sca:ScalingHeight>100</sca:ScalingHeight>
-          </sca:Scaling>
-          <sca:Rotation sca:MustHonor="true">0</sca:Rotation>
+            <sca:ScalingWidth>{DocPar_ScalingWidth}</sca:ScalingWidth>
+            <sca:ScalingHeight>{DocPar_ScalingHeight}</sca:ScalingHeight>
+            </sca:Scaling>
+          <sca:Rotation sca:MustHonor="true">{DocPar_Rotation}</sca:Rotation>
           <sca:MediaSides>
             <sca:MediaFront>
               <sca:ScanRegion>
-                <sca:ScanRegionXOffset>0</sca:ScanRegionXOffset>
-                <sca:ScanRegionYOffset>0</sca:ScanRegionYOffset>
-                <sca:ScanRegionWidth>{DocPar_scan_width}</sca:ScanRegionWidth>
-                <sca:ScanRegionHeight>{DocPar_scan_height}</sca:ScanRegionHeight>
-              </sca:ScanRegion>
-              <sca:ColorProcessing sca:MustHonor="true">RGB24</sca:ColorProcessing>
+                <sca:ScanRegionXOffset sca:MustHonor="true">{DocPar_RegionXOffset}</sca:ScanRegionXOffset>
+                <sca:ScanRegionYOffset sca:MustHonor="true">{DocPar_RegionYOffset}</sca:ScanRegionYOffset>
+                <sca:ScanRegionWidth>{DocPar_RegionWidth}</sca:ScanRegionWidth>
+                <sca:ScanRegionHeight>{DocPar_RegionHeight}</sca:ScanRegionHeight>
+                </sca:ScanRegion>
+              <sca:ColorProcessing sca:MustHonor="true">{DocPar_ColorProcessing}</sca:ColorProcessing>
               <sca:Resolution sca:MustHonor="true">
-                <sca:Width>{DocPar_dpi_width}</sca:Width>
-                <sca:Height>{DocPar_dpi_height}</sca:Height>
-              </sca:Resolution>
-            </sca:MediaFront>
-          </sca:MediaSides>
-        </sca:DocumentParameters>
-      </sca:ScanTicket>
-    </sca:ValidateScanTicketRequest>
-  </soap:Body>
-</soap:Envelope>
+                <sca:Width>{DocPar_ResolutionWidth}</sca:Width>
+                <sca:Height>{DocPar_ResolutionHeight}</sca:Height>
+                </sca:Resolution>
+              </sca:MediaFront>
+            </sca:MediaSides>
+          </sca:DocumentParameters>
+        </sca:ScanTicket>
+      </sca:ValidateScanTicketRequest>
+    </soap:Body>
+  </soap:Envelope>
 """
-
 
 ###################################################################################
 # TEMPLATE_CREATE_SCANJOB
@@ -423,10 +380,9 @@ TEMPLATE_CREATE_SCANJOB = """<?xml version="1.0" encoding="utf-8"?>
         <wsa:Address>urn:uuid:{from_uuid}</wsa:Address>
         </wsa:From>
     </soap:Header>
-<soap:Body>
-    <sca:CreateScanJobRequest>
-        <sca:ScanIdentifier>{scan_identifier}</sca:ScanIdentifier>
-        <sca:DestinationToken>{destination_token}</sca:DestinationToken>
+    <soap:Body>
+      <sca:CreateScanJobRequest>
+        {identification_block}
         <sca:ScanTicket>
             <sca:JobDescription>
                 <sca:JobName>Validating scan ticket</sca:JobName>
@@ -434,61 +390,36 @@ TEMPLATE_CREATE_SCANJOB = """<?xml version="1.0" encoding="utf-8"?>
                 <sca:JobInformation>Scanning from platen..</sca:JobInformation>
                 </sca:JobDescription>
             <sca:DocumentParameters>
-                <sca:Format
-                    sca:MustHonor="true">
-                    {DocPar_FileFormat}
-                    </sca:Format>
-                <sca:ImagesToTransfer
-                    sca:MustHonor="true">
-                    {DocPar_ImagesToTransfer}
-                    </sca:ImagesToTransfer>
-                <sca:InputSource
-                    sca:MustHonor="true">
-                    {DocPar_InputSource}
-                    </sca:InputSource>
-                <sca:InputSize
-                    sca:MustHonor="true">
+                <sca:Format>{DocPar_FileFormat}</sca:Format>
+                <sca:ImagesToTransfer sca:MustHonor="true">{DocPar_ImagesToTransfer}</sca:ImagesToTransfer>
+                <sca:InputSource sca:MustHonor="true">{DocPar_InputSource}</sca:InputSource>
+                <sca:InputSize sca:MustHonor="true">
                     <sca:InputMediaSize>
                         <sca:Width>{DocPar_InputWidth}</sca:Width>
                         <sca:Height>{DocPar_InputHeight}</sca:Height>
                         </sca:InputMediaSize>
                     </sca:InputSize>
-                <sca:Exposure
-                    sca:MustHonor="true">
+                <sca:Exposure sca:MustHonor="true">
                         <sca:ExposureSettings>
                         <sca:Contrast>{DocPar_ExposureContrast}</sca:Contrast>
                         <sca:Brightness>{DocPar_ExposureBrightness}</sca:Brightness>
                         </sca:ExposureSettings>
                     </sca:Exposure>
-                <sca:Scaling
-                    sca:MustHonor="true">
+                <sca:Scaling sca:MustHonor="true">
                     <sca:ScalingWidth>{DocPar_ScalingWidth}</sca:ScalingWidth>
                     <sca:ScalingHeight>{DocPar_ScalingHeight}</sca:ScalingHeight>
                     </sca:Scaling>
-                <sca:Rotation
-                    sca:MustHonor="true">
-                    {DocPar_Rotation}
-                    </sca:Rotation>
+                <sca:Rotation sca:MustHonor="true">{DocPar_Rotation}</sca:Rotation>
                 <sca:MediaSides>
                     <sca:MediaFront>
                         <sca:ScanRegion>
-                            <sca:ScanRegionXOffset
-                                sca:MustHonor="true">
-                                {DocPar_RegionXOffset}
-                                </sca:ScanRegionXOffset>
-                            <sca:ScanRegionYOffset
-                                sca:MustHonor="true">
-                                {DocPar_RegionYOffset}
-                                </sca:ScanRegionYOffset>
+                            <sca:ScanRegionXOffset sca:MustHonor="true">{DocPar_RegionXOffset}</sca:ScanRegionXOffset>
+                            <sca:ScanRegionYOffset sca:MustHonor="true">{DocPar_RegionYOffset}</sca:ScanRegionYOffset>
                             <sca:ScanRegionWidth>{DocPar_RegionWidth}</sca:ScanRegionWidth>
                             <sca:ScanRegionHeight>{DocPar_RegionHeight}</sca:ScanRegionHeight>
                             </sca:ScanRegion>
-                        <sca:ColorProcessing
-                            sca:MustHonor="true">
-                            {DocPar_ColorProcessing}
-                            </sca:ColorProcessing>
-                        <sca:Resolution
-                            sca:MustHonor="true">
+                        <sca:ColorProcessing sca:MustHonor="true">{DocPar_ColorProcessing}</sca:ColorProcessing>
+                        <sca:Resolution sca:MustHonor="true">
                             <sca:Width>{DocPar_ResolutionWidth}</sca:Width>
                             <sca:Height>{DocPar_ResolutionHeight}</sca:Height>
                             </sca:Resolution>
@@ -500,33 +431,6 @@ TEMPLATE_CREATE_SCANJOB = """<?xml version="1.0" encoding="utf-8"?>
     </soap:Body>
 </soap:Envelope>
 """
-
-###################################################################################
-# TEMPLATE_RETRIEVE_DOCUMENT
-# fetches the document itself
-# ---------------------------------------------------------------------------------
-# xaddr = destination adress
-# msg_id = random message ID
-# ---------------------------------------------------------------------------------
-# scan_identifier = Scan Identifier from xml notification dialog
-# ---------------------------------------------------------------------------------
-_TEMPLATE_RETRIEVE_DOCUMENT = """<?xml version="1.0" encoding="utf-8"?>
-<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"
-               xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing"
-               xmlns:wscn="http://schemas.microsoft.com/windows/2006/08/wdp/scan">
-  <soap:Header>
-    <wsa:To>http://{xaddr}</wsa:To>
-    <wsa:Action>http://schemas.microsoft.com/windows/2006/08/wdp/scan/RetrieveImage</wsa:Action>
-    <wsa:MessageID>urn:uuid:{msg_id}</wsa:MessageID>
-  </soap:Header>
-  <soap:Body>
-    <wscn:RetrieveImageRequest>
-      <wscn:ScanIdentifier>{scan_identifier}</wscn:ScanIdentifier>
-    </wscn:RetrieveImageRequest>
-  </soap:Body>
-</soap:Envelope>
-"""
-
 
 ###################################################################################
 # TEMPLATE_RETRIEVE_DOCUMENT

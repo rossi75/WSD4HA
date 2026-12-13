@@ -4,7 +4,7 @@ import json
 from config import OFFLINE_TIMEOUT
 from datetime import timedelta
 from globals import SCANNERS, NAMESPACES, STATE, logger
-from tools import list_scanners, marry_endpoints, load_pinned_scanners
+from tools import list_scanners, load_pinned_scanners
 from urllib.parse import urlparse
 
 # ---------------- Scanner-Datenstruktur ----------------
@@ -146,12 +146,13 @@ class Scanner:
 
 # ---------------- ScanJob-Datenstruktur ----------------
 class Scan_Jobs:
-    def __init__(self, scan_job_idendtifier, scan_from_uuid, input_source):
+    def __init__(self, scan_job_idendtifier, scan_from_uuid, input_source, origin = None):
         logger.debug(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [SCAN_JOBS:__init__] New instance of a Scan Job")
 
         self.scanjob_identifier = scan_job_idendtifier
         self.job_id = None
         self.job_token = None
+        self.origin = origin
         self.input_source = input_source
         self.scan_from_uuid = scan_from_uuid
         self.subscription_identifier = SCANNERS[scan_from_uuid].subscription_id
@@ -162,7 +163,7 @@ class Scan_Jobs:
         self.job_created = datetime.datetime.now().replace(microsecond=0)
         self.job_finished = None
         self.remove_after = datetime.datetime.now().replace(microsecond=0) + timedelta(minutes=30) # Zeitpunkt zum Löschen des Auftrages = jetzt + 30 Minuten
-        SCANNERS[scan_from_uuid].update()
+#        SCANNERS[scan_from_uuid].update()
 
         # Document related parameters
         self.DocPar_FileFormat = 'jfif'
@@ -192,6 +193,7 @@ class Scan_Jobs:
         logger.info(f"   --->    SCAN_JOB_ID: {self.scanjob_identifier}")
         logger.debug(f"   --->          STATE: {self.state.value}")
         logger.debug(f"   --->   INPUT_SOURCE: {self.input_source}")
+        logger.debug(f"   --->         ORIGIN: {self.origin}")
         logger.debug(f"   ---> SCAN FROM UUID: {self.scan_from_uuid}")
         logger.debug(f"   --->      SUBSCR_ID: {self.subscription_identifier}")
         logger.debug(f"   --->          XADDR: {self.xaddr}")

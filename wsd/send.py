@@ -8,10 +8,11 @@ import uuid
 import xml.etree.ElementTree as ET
 from config import OFFLINE_TIMEOUT, LOCAL_IP, HTTP_PORT, FROM_UUID, DISPLAY, NOTIFY_PORT
 from globals import SCANNERS, SCAN_JOBS, NAMESPACES, STATE, USER_AGENT, logger
-from parse import parse_wsd_packet, parse_probe, parse_transfer_get, parse_subscribe, parse_get_scanner_elements_state, parse_get_scanner_elements_configuration, parse_get_scanner_elements_default_ticket, parse_create_scan_job, parse_retrieve_image
+from parse import parse_wsd_packet, parse_probe, parse_transfer_get, parse_subscribe, parse_get_scanner_elements_state, parse_get_scanner_elements_configuration, parse_get_scanner_elements_default_ticket, parse_validate_scan_ticket, parse_create_scan_job, parse_retrieve_image
 from pathlib import Path
 from tools import list_scanners, get_local_ip
-from templates import TEMPLATE_PROBE, TEMPLATE_TRANSFER_GET, TEMPLATE_SUBSCRIBE_SAE, TEMPLATE_SUBSCRIBE_RENEW, TEMPLATE_GET_SCANNER_ELEMENTS_STATE, TEMPLATE_GET_SCANNER_ELEMENTS_CONFIGURATION, TEMPLATE_GET_SCANNER_ELEMENTS_DEFAULT_TICKET, TEMPLATE_VALIDATE_SCAN_TICKET_DETAIL, TEMPLATE_CREATE_SCANJOB, TEMPLATE_RETRIEVE_DOCUMENT
+#from templates import TEMPLATE_PROBE, TEMPLATE_TRANSFER_GET, TEMPLATE_SUBSCRIBE_SAE, TEMPLATE_SUBSCRIBE_RENEW, TEMPLATE_GET_SCANNER_ELEMENTS_STATE, TEMPLATE_GET_SCANNER_ELEMENTS_CONFIGURATION, TEMPLATE_GET_SCANNER_ELEMENTS_DEFAULT_TICKET, TEMPLATE_VALIDATE_SCAN_TICKET_DETAIL, TEMPLATE_CREATE_SCANJOB, TEMPLATE_RETRIEVE_DOCUMENT
+from templates import TEMPLATE_PROBE, TEMPLATE_TRANSFER_GET, TEMPLATE_SUBSCRIBE_SAE, TEMPLATE_SUBSCRIBE_RENEW, TEMPLATE_GET_SCANNER_ELEMENTS_STATE, TEMPLATE_GET_SCANNER_ELEMENTS_CONFIGURATION, TEMPLATE_GET_SCANNER_ELEMENTS_DEFAULT_TICKET, TEMPLATE_VALIDATE_SCAN_TICKET, TEMPLATE_CREATE_SCANJOB, TEMPLATE_RETRIEVE_DOCUMENT
 
 # ---------------- Send Scanner Probe ----------------
 async def send_probe(probe_uuid: str):
@@ -33,14 +34,14 @@ async def send_probe(probe_uuid: str):
 
     async with aiohttp.ClientSession() as session:
         try:
-            async with session.post(url, data=xml, headers=headers, timeout=5) as resp:
+            async with session.post(url, data=xml, headers=headers, timeout=aiohttp.ClientTimeout(total=5)) as resp:
+                body = await resp.text()
                 logger.debug(f"   ---> statuscode from response: {resp.status}")
-                if resp.status == 200:
-                    body = await resp.text()
-                else:
-                    logger.error(f"Probe failed with status {resp.status}")
+                if resp.status != 200:
+                    SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED
+                    logger.error(f"[SEND:send_probe] Probe failed with status {resp.status}")
                     logger.error(f"   --->  Answer XML:\n{body}")
-                    SCANNERS[uuid].state = STATE.ABSENT
+                    return False
         except asyncio.CancelledError:
             # Wird manchmal intern geworfen, wenn der Request abbricht.
             logger.warning(f"   ---> Probe cancelled for {url}")
@@ -87,15 +88,14 @@ async def send_transfer_get(tf_g_uuid: str):
 
     async with aiohttp.ClientSession() as session:
         try:
-            async with session.post(url, data=xml, headers=headers, timeout=5) as resp:
+            async with session.post(url, data=xml, headers=headers, timeout=aiohttp.ClientTimeout(total=5)) as resp:
+                body = await resp.text()
                 logger.debug(f"   ---> statuscode from response: {resp.status}")
-                if resp.status == 200:
-                    body = await resp.text()
-                else:
-                    SCANNERS[tf_g_uuid].state = STATE.ERROR
-                    logger.error(f"[WSD:transfer_get] TransferGet failed with Statuscode {resp.status}")
+                if resp.status != 200:
+                    SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED
+                    logger.error(f"[SEND:transfer_get] TransferGet failed with status {resp.status}")
                     logger.error(f"   --->  Answer XML:\n{body}")
-                    return None
+                    return False
         except Exception as e:
             logger.exception(f"[WSD:transfer_get] failed for {SCANNERS[tf_g_uuid].uuid}: {e}")
             SCANNERS[tf_g_uuid].state = STATE.ERROR
@@ -122,7 +122,6 @@ async def send_subscription_ScanAvailableEvent(sae_uuid: str):
     addr_id = uuid.uuid4()
     url = SCANNERS[sae_uuid].xaddr  # z.B. http://192.168.0.3:8018/wsd
     if SCANNERS[sae_uuid].end_to_addr is None:
-#        SCANNERS[sae_uuid].end_to_addr = f"http://192.168.0.10:5357/{addr_id}"
         SCANNERS[sae_uuid].end_to_addr = f"http://{get_local_ip()}:{NOTIFY_PORT}/{addr_id}"
         logger.info(f"created new end_to_addr")
     else:
@@ -153,15 +152,14 @@ async def send_subscription_ScanAvailableEvent(sae_uuid: str):
 
     async with aiohttp.ClientSession() as session:
         try:
-            async with session.post(url, data=xml, headers=headers, timeout=5) as resp:
+            async with session.post(url, data=xml, headers=headers, timeout=aiohttp.ClientTimeout(total=5)) as resp:
+                body = await resp.text()
                 logger.debug(f"   ---> statuscode from response: {resp.status}")
-                if resp.status == 200:
-                    body = await resp.text()
-                else:
-                    SCANNERS[sae_uuid].state = STATE.ERROR
-                    logger.error(f"[SEND:sae] Subscribe to ScanAvailableEvents failed with Statuscode {resp.status}")
+                if resp.status != 200:
+                    SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED
+                    logger.error(f"[SEND:sae] ScanAvailableEvents failed with status {resp.status}")
                     logger.error(f"   --->  Answer XML:\n{body}")
-                    return None
+                    return False
         except Exception as e:
             logger.exception(f"[SEND:sae] failed for {SCANNERS[tf_g_uuid].uuid}: {e}")
             SCANNERS[tf_g_uuid].state = STATE.ERROR
@@ -209,11 +207,10 @@ async def send_subscription_renew(renew_uuid: str):
 
     async with aiohttp.ClientSession() as session:
         try:
-            async with session.post(url, data=xml, headers=headers, timeout=5) as resp:
+            async with session.post(url, data=xml, headers=headers, timeout=aiohttp.ClientTimeout(total=5)) as resp:
+                body = await resp.text()
                 logger.debug(f"   ---> statuscode from response: {resp.status}")
-                if resp.status == 200:
-                    body = await resp.text()
-                else:
+                if resp.status != 200:
                     SCANNERS[renew_uuid].state = STATE.ERROR
                     logger.error(f"[SEND:rnw] Renew to ScanAvailableEvents failed with Statuscode {resp.status}")
                     logger.error(f"   --->  Answer XML:\n{body}")
@@ -237,13 +234,8 @@ async def request_scanner_elements_state(scanjob_identifier: str):
 
     if scanjob_identifier not in SCAN_JOBS:
         logger.warning(f"could not find any existing job with ID {scanjob_identifier}. Skipping state request")
-        SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED
         return False
-#    else:
-#        SCAN_JOBS[scanjob_identifier].state == STATE.REQ_SCAN_STATE
-#        return True
 
-    # tbd
     body = ""
     msg_id = uuid.uuid4()
     url = SCAN_JOBS[scanjob_identifier].xaddr  # z.B. http://192.168.0.3:8018/wsd
@@ -265,11 +257,10 @@ async def request_scanner_elements_state(scanjob_identifier: str):
 
     async with aiohttp.ClientSession() as session:
         try:
-            async with session.post(url, data=xml, headers=headers, timeout=5) as resp:
+            async with session.post(url, data=xml, headers=headers, timeout=aiohttp.ClientTimeout(total=5)) as resp:
+                body = await resp.text()
                 logger.debug(f"   ---> statuscode from response: {resp.status}")
-                if resp.status == 200:
-                    body = await resp.text()
-                else:
+                if resp.status != 200:
                     SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED
                     logger.error(f"[SEND:def_ticket] Request for scanners state failed with Statuscode {resp.status}")
                     logger.error(f"   --->  Answer XML:\n{body}")
@@ -299,13 +290,8 @@ async def request_scanner_elements_configuration(scanjob_identifier: str):
 
     if scanjob_identifier not in SCAN_JOBS:
         logger.warning(f"could not find any existing job with ID {scanjob_identifier}. Skipping configuration request")
-        SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED
         return False
-#    else:
-#        SCAN_JOBS[scanjob_identifier].state == STATE.REQ_SCAN_STATE
-#        return True
 
-    # tbd
     body = ""
     msg_id = uuid.uuid4()
     url = SCAN_JOBS[scanjob_identifier].xaddr  # z.B. http://192.168.0.3:8018/wsd
@@ -327,13 +313,12 @@ async def request_scanner_elements_configuration(scanjob_identifier: str):
 
     async with aiohttp.ClientSession() as session:
         try:
-            async with session.post(url, data=xml, headers=headers, timeout=5) as resp:
+            async with session.post(url, data=xml, headers=headers, timeout=aiohttp.ClientTimeout(total=5)) as resp:
+                body = await resp.text()
                 logger.debug(f"   ---> statuscode from response: {resp.status}")
-                if resp.status == 200:
-                    body = await resp.text()
-                else:
+                if resp.status != 200:
                     SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED
-                    logger.error(f"[SEND:scan_config] Request for scanners configuration failed with Statuscode {resp.status}")
+                    logger.error(f"[SEND:gse_config] Request for scan config failed with Statuscode {resp.status}")
                     logger.error(f"   --->  Answer XML:\n{body}")
                     return False
         except Exception as e:
@@ -350,8 +335,6 @@ async def request_scanner_elements_configuration(scanjob_identifier: str):
     return result
 
 
-
-
 ###################################################################################
 # GetScannerElements[DefaultScanTicket]
 # ---------------------------------------------------------------------------------
@@ -359,14 +342,11 @@ async def request_scanner_elements_configuration(scanjob_identifier: str):
 # scan_from_uuid = Scanners uuid, but taken from the scan job
 # ---------------------------------------------------------------------------------
 async def request_scanner_elements_def_ticket(scanjob_identifier: str):
-    logger.info(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [SEND:def_ticket] asking scanner about its default ticket for scan job {scanjob_identifier}")
+    logger.info(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [SEND:gse_def_ticket] asking scanner about its default ticket for scan job {scanjob_identifier}")
 
     if scanjob_identifier not in SCAN_JOBS:
         logger.warning(f"could not find any existing job with ID {scanjob_identifier}. Skipping request")
-#        SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED
         return False
- #   else:
- #       SCAN_JOBS[scanjob_identifier].state == STATE.REQ_DEF_TICKET
 
     body = ""
     msg_id = uuid.uuid4()
@@ -389,17 +369,16 @@ async def request_scanner_elements_def_ticket(scanjob_identifier: str):
 
     async with aiohttp.ClientSession() as session:
         try:
-            async with session.post(url, data=xml, headers=headers, timeout=5) as resp:
+            async with session.post(url, data=xml, headers=headers, timeout=aiohttp.ClientTimeout(total=5)) as resp:
+                body = await resp.text()
                 logger.debug(f"   ---> statuscode from response: {resp.status}")
-                if resp.status == 200:
-                    body = await resp.text()
-                else:
+                if resp.status != 200:
                     SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED
-                    logger.error(f"[SEND:def_ticket] Request for default ticket failed with Statuscode {resp.status}")
+                    logger.error(f"[SEND:gse_def_ticket] Request for default ticket failed with Statuscode {resp.status}")
                     logger.error(f"   --->  Answer XML:\n{body}")
                     return False
         except Exception as e:
-            logger.exception(f"[SEND:def_ticket] anything went wrong with Scan Job {SCAN_JOBS[scanjob_identifier]}:\n{e}")
+            logger.exception(f"[SEND:gse_def_ticket] anything went wrong with Scan Job {SCAN_JOBS[scanjob_identifier]}:\n{e}")
             SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED
             return False
 
@@ -423,12 +402,65 @@ async def request_validate_scan_ticket(scanjob_identifier: str):
 
     if scanjob_identifier not in SCAN_JOBS:
         logger.warning(f"could not find any existing job with ID {scanjob_identifier}. Skipping state request")
-        SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED
         return False
-    else:
-        return True
 
-    # tbd
+    job = SCAN_JOBS[scanjob_identifier]
+    msg_id = uuid.uuid4()
+    url = job.xaddr
+
+
+    xml = TEMPLATE_VALIDATE_SCAN_TICKET.format(
+        xaddr = url,
+        msg_id = msg_id,
+        from_uuid = FROM_UUID,
+        DocPar_FileFormat = job.DocPar_FileFormat,
+        DocPar_ImagesToTransfer = job.DocPar_ImagesToTransfer,
+        DocPar_InputSource = job.input_source,
+        DocPar_InputWidth = job.DocPar_InputWidth,
+        DocPar_InputHeight = job.DocPar_InputHeight,
+        DocPar_RegionWidth = job.DocPar_RegionWidth,
+        DocPar_RegionHeight = job.DocPar_RegionHeight,
+        DocPar_ResolutionWidth = job.DocPar_ResolutionWidth,
+        DocPar_ResolutionHeight = job.DocPar_ResolutionHeight,
+        DocPar_ExposureContrast = job.DocPar_ExposureContrast,
+        DocPar_ExposureBrightness = job.DocPar_ExposureBrightness,
+        DocPar_ScalingWidth = job.DocPar_ScalingWidth,
+        DocPar_ScalingHeight = job.DocPar_ScalingHeight,
+        DocPar_Rotation = job.DocPar_Rotation,
+        DocPar_RegionXOffset = job.DocPar_RegionXOffset,
+        DocPar_RegionYOffset = job.DocPar_RegionYOffset,
+        DocPar_ColorProcessing = job.DocPar_ColorProcessing,
+    )
+    headers = {
+        "Content-Type": "application/soap+xml",
+        "User-Agent": USER_AGENT
+    }
+    logger.debug(f"   --->         URL: {url}")
+    logger.debug(f"   ---> Request XML:\n{xml}")
+
+    body = ""
+    async with aiohttp.ClientSession() as session:
+        try:
+            async with session.post(url, data=xml, headers=headers, timeout=aiohttp.ClientTimeout(total=10)) as resp:
+                body = await resp.text()
+                if resp.status != 200:
+                    # the scanner answered but did not accept the operation: CreateScanJob will decide, so continue
+                    logger.warning(f"[SEND:validate_scan_ticket] scanner answered with status {resp.status}, continuing without validation")
+                    logger.warning(f"   --->  Answer XML:\n{body}")
+                    return True                                      # trotzdem weiter laufen assen, damit der Job nichts blockiert
+        except Exception as e:
+            logger.error(f"[SEND:validate_scan_ticket] no answer from scanner: {e}")
+            job.state = STATE.SCAN_FAILED
+            return False
+
+    logger.info(f"trying to parse the validation answer")
+    logger.debug(f"   --->  Answer XML:\n{body}")
+    
+    result = parse_validate_scan_ticket(scanjob_identifier, body)
+
+    logger.info(f" Result from validating: {result}")
+
+    return result
 
 
 ###################################################################################
@@ -438,12 +470,11 @@ async def request_validate_scan_ticket(scanjob_identifier: str):
 # job_id = scan job identifier
 # ---------------------------------------------------------------------------------
 async def request_scan_job_ticket(scanjob_identifier: str):
-    logger.info(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [SEND:sj_ticket] creating/requesting Ticket ID and Token for scan job {scanjob_identifier}")
+    logger.info(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [SEND:request_scanjob_ticket] creating/requesting Ticket ID and Token for scan job {scanjob_identifier}")
 
     if scanjob_identifier not in SCAN_JOBS:
         logger.warning(f"could not find any existing job with ID {scanjob_identifier}. Skipping request")
-#        SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED
-        return
+        return False
 
     scanner_uuid = SCAN_JOBS[scanjob_identifier].scan_from_uuid
 
@@ -451,12 +482,19 @@ async def request_scan_job_ticket(scanjob_identifier: str):
     msg_id = uuid.uuid4()
     url = SCAN_JOBS[scanjob_identifier].xaddr  # z.B. http://192.168.0.3:8018/wsd
 
+    if SCAN_JOBS[scanjob_identifier].origin == "gui":
+        identification_block = ""     # application-initiated scan: only the ScanTicket is sent
+    else:
+        identification_block = (
+            f"<sca:ScanIdentifier>{SCAN_JOBS[scanjob_identifier].scanjob_identifier}</sca:ScanIdentifier>"
+            f"<sca:DestinationToken>{SCAN_JOBS[scanjob_identifier].destination_token}</sca:DestinationToken>"
+        )
+
     xml = TEMPLATE_CREATE_SCANJOB.format(
         xaddr = url,
         msg_id = msg_id,
         from_uuid = FROM_UUID,
-        scan_identifier = SCAN_JOBS[scanjob_identifier].scanjob_identifier,
-        subscription_identifier = SCAN_JOBS[scanjob_identifier].subscription_identifier,
+        identification_block = identification_block,
         destination_token = SCAN_JOBS[scanjob_identifier].destination_token,
         DocPar_InputSource = SCAN_JOBS[scanjob_identifier].input_source,
         DocPar_FileFormat = SCAN_JOBS[scanjob_identifier].DocPar_FileFormat,
@@ -488,17 +526,16 @@ async def request_scan_job_ticket(scanjob_identifier: str):
 
     async with aiohttp.ClientSession() as session:
         try:
-            async with session.post(url, data=xml, headers=headers, timeout=5) as resp:
+            async with session.post(url, data=xml, headers=headers, timeout=aiohttp.ClientTimeout(total=5)) as resp:
+                body = await resp.text()
                 logger.debug(f"   ---> statuscode from response: {resp.status}")
-                if resp.status == 200:
-                    body = await resp.text()
-                else:
+                if resp.status != 200:
                     SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED
-                    logger.error(f"[SEND:ticket] Request for ticket failed with Statuscode {resp.status}")
+                    logger.error(f"[SEND:request_scanjob_ticket] Request for scanjob ticket state failed with Statuscode {resp.status}")
                     logger.error(f"   --->  Answer XML:\n{body}")
                     return False
         except Exception as e:
-            logger.exception(f"[SEND:ticket] anything went wrong with {SCAN_JOBS[scanjob_identifier]}: {e}")
+            logger.exception(f"[SEND:request_scanjob_ticket] anything went wrong with {SCAN_JOBS[scanjob_identifier]}: {e}")
             SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED
             return False
 
@@ -506,7 +543,6 @@ async def request_scan_job_ticket(scanjob_identifier: str):
     logger.debug(f"   --->  Answer XML:\n{body}")
     
     result = parse_create_scan_job(scanjob_identifier, body)
-
     logger.info(f" Result from parsing: {result}")
 
     return result
@@ -523,10 +559,9 @@ async def request_retrieve_image(scanjob_identifier: str):
 
     if scanjob_identifier not in SCAN_JOBS:
         logger.warning(f"could not find any existing job with ID {scanjob_identifier}. Skipping retrieve image")
-        SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED
-        return
+        return False
 
-    SCAN_JOBS[scanjob_identifier].state == STATE.SCAN_RETRIEVE_IMG
+    SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_RETRIEVE_IMG
 
     scanner_uuid = SCAN_JOBS[scanjob_identifier].scan_from_uuid
 
@@ -567,7 +602,6 @@ async def request_retrieve_image(scanjob_identifier: str):
                 logger.info(f"   ---> statuscode from retrieve image: {resp.status}")
                 if resp.status != 200:
                     logger.error(f"[SEND:rtrv_img] Retrieving image failed with Statuscode {resp.status}")
-                    logger.error(f"   --->  Answer XML:\n{body}")
                     return False
    
                 total_bytes = 0
@@ -597,8 +631,6 @@ async def request_retrieve_image(scanjob_identifier: str):
             logger.exception(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [SEND:rtrv_img] anything went wrong with {scanjob_identifier}: {e}")
             SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED
             return False
-
-   # logger.info(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} finished reading image from scanner")
 
     SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_DONE
     return True

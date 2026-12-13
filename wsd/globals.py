@@ -5,18 +5,23 @@ from enum import Enum
 import uuid
 
 # -----------------  Logging  -----------------
-LOG_LEVEL="ERROR"
-LOG_LEVEL="WARNING"
+#LOG_LEVEL="ERROR"
+#LOG_LEVEL="WARNING"
 LOG_LEVEL="INFO"
 #LOG_LEVEL="DEBUG"
 logging.basicConfig(level=LOG_LEVEL, format='[%(levelname)s] %(message)s')
 logger = logging.getLogger("wsd-addon")
+DEBUG = False
 
 # -----------------  global configuration  -----------------
-#OFFLINE_TIMEOUT = int(os.environ.get("OFFLINE_TIMEOUT", 300))  # Sekunden
-#SCAN_FOLDER = Path(os.environ.get("SCAN_FOLDER", "/share/scans"))
-#SCAN_FOLDER.mkdir(parents=True, exist_ok=True)
-#MAX_FILES = int(os.environ.get("MAX_FILES", 5))
+MAX_FILES       = 50
+VERSION         = "init"
+DISPLAY         = "HomeAssistant"
+OFFLINE_TIMEOUT = 300
+SCAN_FOLDER     = "/share/wsd4ha/scans"
+PINNED_FILE     = "/share/wsd4ha/pinned_scanners.json"
+HTTP_PORT       = 8110
+NOTIFY_PORT     = 5357
 
 # -----------------  define listening states -----------------
 LISTENING_UDP_3702_WSD = False
@@ -33,13 +38,9 @@ SCAN_JOBS = {}
 
 # -----------------  define User-Agent  -----------------
 USER_AGENT = "WSD4HA"
-#USER_AGENT = "WSDAPI"       # originaler Wert von Microsoft
 
 # -----------------  define FROM_UUID  -----------------
 FROM_UUID = None
-
-# -----------------  define SCAN_FOLDER  -----------------
-SCAN_FOLDER = None
 
 # -----------------  define NAMESPACE  -----------------
 NAMESPACES = {
@@ -58,7 +59,6 @@ NAMESPACES = {
 }
 
 # -----------------  define ScannerStati  -----------------
-#class ScannerStatus(str, Enum):
 class STATE(str, Enum):
     PINNED = "pinned"                                        # fresh loaded from file
     DISCOVERED = "discovered"

@@ -3,18 +3,19 @@ import asyncio
 from aiohttp import web
 from pathlib import Path
 import datetime
-import socket
-import logging
-import sys
-import re
-import xml.etree.ElementTree as ET
-import subprocess
-import uuid
 import globals
-#from globals import SCANNERS, FROM_UUID, USER_AGENT, LOG_LEVEL, SCAN_FOLDER, STARTUP_DT, logger
-from globals import SCANNERS, FROM_UUID, USER_AGENT, LOG_LEVEL, STARTUP_DT, logger
-#from scanner import Scanner
+import logging
+import re
+import socket
+import subprocess
+import sys
+import uuid
+import xml.etree.ElementTree as ET
+from globals import SCANNERS, FROM_UUID, USER_AGENT, LOG_LEVEL, STARTUP_DT, logger, DISPLAY, OFFLINE_TIMEOUT, PINNED_FILE, MAX_FILES, HTTP_PORT, NOTIFY_PORT, SCAN_FOLDER
 from tools import list_scanners, check_port, get_local_ip
+import json
+import os
+import urllib.request
 
 STARTUP_DT = datetime.datetime.now().replace(microsecond=0)
 
@@ -36,34 +37,40 @@ logger.info(f"*                                             {STARTUP_DT:%d.%m.%Y
 logger.info(f"***************************************************************************************************************")
 logger.info(f"*                                          C O N F I G U R A T I O N                                          *")
 logger.info(f"***************************************************************************************************************")
-# ---------------- Optionen aus Environment ----------------
-# Create main config
-#LOG_LEVEL_=$(bashio::config 'log_level')
-#logger.info(f"LogLevel from bashio: {LOG_LEVEL_}")
-#SCAN_FOLDER_=$(bashio::config 'scan_folder')
-#logger.info(f"Scan Folder from bashio: {SCAN_FOLDER_}")
 
 # ---------------- Logging ----------------
-logger.info(f"Loglevel: {LOG_LEVEL}")
+#logger.warning(f"Loglevel: {LOG_LEVEL}")
+
+globals.LOG_LEVEL = "INFO"
+try:
+    with open("/data/options.json", encoding="utf-8") as f:
+        value = json.load(f).get("log_level")
+    if isinstance(value, str) and value in ("ERROR", "WARNING", "INFO", "DEBUG"):
+        globals.LOG_LEVEL = value
+        logger.info(f"[CONFIG] read log level from config")
+    else:
+        logger.warning(f"[CONFIG] ignoring invalid log_level {value!r}, using INFO")   # logger does not exist yet
+except Exception as e:
+    logger.warning(f"[CONFIG] could not read /data/options.json, using INFO: {e}")
+globals.DEBUG = (globals.LOG_LEVEL == "DEBUG")
+logger.setLevel(getattr(logging, globals.LOG_LEVEL))
+logger.info(f"[CONFIG] set log level to {globals.LOG_LEVEL} with globals.DEBUG={globals.DEBUG}")
+
+globals.VERSION = "unknown"
+try:
+    req = urllib.request.Request(
+        "http://supervisor/addons/self/info",
+        headers={"Authorization": f"Bearer {os.environ['SUPERVISOR_TOKEN']}"})
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        globals.VERSION = json.load(resp)["data"]["version"]
+except Exception as e:
+    globals.logger.warning(f"[CONFIG] could not determine version from supervisor: {e}")
+globals.logger.info(f"[CONFIG] WSD4HA version {globals.VERSION}")
 
 # ---------------- HTTP-Port ----------------
-raw = int(os.environ.get("HTTP_PORT", 8110))
-logger.debug(f"HTTP-Port from Environment: {raw}")
-try:
-    HTTP_PORT = int(raw)  # Sekunden
-except ValueError:
-    HTTP_PORT = 8110  # Fallback vom Fallback
-    logger.warning(f"HTTP-Port Reset to fallback value 8110 (should never reach this point)")
 logger.info(f"HTTP-Port for UI: {HTTP_PORT}")
 
 # ---------------- NOTIFY-Port ----------------
-raw = int(os.environ.get("NOTIFY_PORT", 5357))
-logger.debug(f"NOTIFY-Port from Environment: {raw}")
-try:
-    NOTIFY_PORT = int(raw)  # Sekunden
-except ValueError:
-    NOTIFY_PORT = 5357  # Fallback vom Fallback
-    logger.warning(f"NOTIFY-Port Reset to fallback value 5357 (should never reach this point)")
 logger.info(f"NOTIFY-Port for Scan Events: {NOTIFY_PORT}")
 
 # ---------------- User-Agent ----------------
@@ -75,65 +82,30 @@ logger.info(f"Local IP: {LOCAL_IP}")
 
 # ---------------- UUID ----------------
 FROM_UUID = f"{uuid.uuid4()}"
-#logger.info("[GLOBAL:uuid] set FROM_UUID: {FROM_UUID}")
 logger.info(f"FROM_UUID: {FROM_UUID}")
 
 # ---------------- Display Entry ----------------
-raw = os.environ.get("DISPLAYNAME", "Home Assistant")
-logger.debug(f"Display Entry from Environment: {raw}")
-try:
-    DISPLAY = raw  # Sekunden
-except ValueError:
-    DISPLAY = "Scan to Homeassistant FB"  # Fallback vom Fallback
-    logger.warning(f"Reset to fallback Display setting (should never reach this point)")
 logger.info(f"Destinations Entry on Scanner: {DISPLAY}")
 
 # ---------------- OFFLINE_TIMEOUT ----------------
-raw = int(os.environ.get("OFFLINE_TIMEOUT", 300))  # Sekunden
-logger.debug(f"OFFLINE_TIMEOUT from Environment: {raw}")
-try:
-    OFFLINE_TIMEOUT = int(raw)  # Sekunden
-except ValueError:
-    OFFLINE_TIMEOUT = 300  # Fallback vom Fallback
-    logger.debug(f"Reset to fallback Timeout (should never reach this point)")
-if OFFLINE_TIMEOUT < 120:
-    OFFLINE_TIMEOUT = 120
-    logger.warning("OFFLINE_TIMEOUT too small, set to minimal value 120 seconds")
 logger.info(f"Offline Timeout: {OFFLINE_TIMEOUT}s")
 
-# ---------------- TMUX env ----------------
-TMUX = os.environ.get("TMUX", "---")
-logger.info(f" TMUX env: {TMUX}")
-
-# ---------------- Work Path ----------------
-WORK_PATH = Path(os.environ.get("WORK_PATH", "/share/wsd4ha"))
-WORK_PATH.mkdir(parents=True, exist_ok=True)
-logger.info(f"local Work-Path: {WORK_PATH}")
-
 # ---------------- SCAN-Folder Path ----------------
-globals.SCAN_FOLDER = Path(os.environ.get("SCAN_FOLDER", "/share/wsd4ha/scans"))
-logger.info(f"global Scan-Path: {globals.SCAN_FOLDER}")
-SCAN_FOLDER = globals.SCAN_FOLDER
-logger.info(f"local Scan-Path: {SCAN_FOLDER}")
-SCAN_FOLDER.mkdir(parents=True, exist_ok=True)
+logger.info(f"local Scan-Folder: {SCAN_FOLDER}")
+SCAN_PATH = Path(SCAN_FOLDER)
 
 # ---------------- Pinned-File Path ----------------
-#globals.PINNED_FILE = Path(os.environ.get("PINNED_FILE", "/share/wsd4ha/pinned_scanners.json"))
-#logger.info(f"global Pinned-File: {globals.PINNED_FILE}")
-#PINNED_FILE = globals.PINNED_FILE
-PINNED_FILE = Path(os.environ.get("PINNED_FILE", "/share/wsd4ha/pinned_scanners.json"))
 logger.info(f"local Pinned-File: {PINNED_FILE}")
-#PINNED_FILE.mkdir(parents=True, exist_ok=True)
 
 # ---------------- Max Files to show in GUI ----------------
-raw = int(os.environ.get("MAX_FILES", 50))
-logger.debug(f"MAX-Files from Environment: {raw}")
-try:
-    MAX_FILES = int(raw)
-except ValueError:
-    MAX_FILES = 50 # Fallback vom Fallback
-    logger.warning(f"Reset to fallback value (should never reach this point)")
-logger.info(f"max scanned files to show: {MAX_FILES}")
+#raw = int(os.environ.get("MAX_FILES", 50))
+#logger.debug(f"MAX-Files from Environment: {raw}")
+#try:
+#    MAX_FILES = int(raw)
+#except ValueError:
+#    MAX_FILES = 50 # Fallback vom Fallback
+#    logger.warning(f"Reset to fallback value (should never reach this point)")
+#logger.info(f"max scanned files to show: {MAX_FILES}")
 
 
 #

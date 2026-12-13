@@ -1,10 +1,20 @@
 # Changelog  
 
 ## upcoming
-- Health Check for port 3704/UDP, is being triggered every 30 seconds to check if the WSD service is still running  
+- Health Check for discovery port 3704/UDP and notify port 5357/TCP is being triggered every 30 seconds to check if the services are still running  
 - rewrite the WSD-loop, looking deeper in which scanner needs the next attention  
-- Scan from GUI  
-- with every update of the last_seen-state, it is written into the pinned_scanners.json also  
+- with every update of the last_seen-state, the new timestamp is written into the pinned_scanners.json also. So a pinned scanner does get the timestamp when it was really seen, not when WSD4HA was started.  
+
+## 0.82 - 2026-12-08 - 2026-12-13
+- code review as preparation for scan from GUI, improved error handling in all send_* routines
+- Scan from GUI now available. Requests a standard scan ticket from scanner and then follows the normal path as if triggered from the device itself
+- App version now in GUI
+- tested three new devices
+- many attributes in the GUI are now hidden in normal mode, only available in DEBUG mode
+- removed config options for offline_timeout/displayname/not_idle/scan_folder/max_files
+- moved fixed configuration variables to globals.py
+- states online/absent/error now with colors
+
 
 ## 0.81 - 2026-11-22 - 2026-11-23
 - sometimes a known and pinned Scanner/MFD starts up and WSD4HA receives a 500 Server Internal Error from the device (because WSD4HA tried to update its subscription, but was not subscripted....). New state after PINNED-state, is now DISCOVERED, not ONLINE
