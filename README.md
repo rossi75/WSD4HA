@@ -2,25 +2,24 @@
 
 provides a simple WSD protocol for scanning documents into homeassistants file system
 
-Creating a WSD service in Home Assistant for my Samsung C480W.
+Creating a WSD service in Home Assistant for my Samsung C480W.  
 So any documents can always be scanned to the anyways and always running server. The files are saved into /share/wsd4ha/scans/. Afterwards those documents can be downloaded or processed from any OCR software like paperless or so. Maybe other ~printers~ scanners are working too?
 
-If WSD4HA (or HomeAssistant) is being restarted, it looses its knowledge about any available scanners that are online. This is due to the fact that the (my!) scanner (C480W) sends out its discovery message only once (technically twice) directly after booting. With version 0.75 I introduced a pinned_scanners.json, which will be read at startup. Any scanner added to this list will be contacted after restart.
+If WSD4HA (or HomeAssistant) is being restarted, it looses its knowledge about any available scanners that are online. This is due to the fact that the (my!) scanner (C480W) sends out its discovery message only once (technically twice) directly after booting. With version 0.75 I introduced a pinned_scanners.json, which will be read at startup. Any scanner added to this list will be contacted after the applications restart.  
 WSD4HA only supports IPv4
 
 <img width="1908" height="471" alt="grafik" src="https://github.com/user-attachments/assets/7a611e64-dcec-4e27-9a19-bb80e7a9103f" />
 
-
 ## Tested/confirmed scanners
 |  Brand  |   Type  | WSD auto-enabled? | WSD-register | scan from device  | scan from GUI | Remarks |
 |:-------:|:-------:|:-----------------:|:------------:|:-----------------:|:-------------:|---------|
-| Samsung | C480W   | yes               | yes          | yes               | ?             |         |
-| Samsung | C480FW  | yes               | yes          | yes               | not tested    |         |
-| HP      | DJ2800  | no                | yes          | no                | ?             |         |
+| Samsung | C480W   | yes               | yes          | yes               | yes           |         |
+| Samsung | C430FW  | yes               | yes          | yes               | not tested    |         |
+| HP      | DJ2800  | no                | yes          | no                | yes           | needs to be enabled in the printers GUI before usage |
 | HP      | DJ3057A | no WSD possible   | ---          | ---               | ---           | no wscn:ScanDeviceType in Hello message |
-| Canon   | TS8150  | yes               | yes          | yes, see remark   | ?             | needs to be enabled in the printers settings before usage |
+| Canon   | TS8150  | no                | yes          | no                | yes           | needs to be enabled in the printers settings before usage |
 
-If WSD is not enabled by default in the scanners config, you need to enable this in the scanners configuration. Either via the app or the scanners Web-GUI
+If WSD is not enabled by default in the scanners config, you need to enable this in the scanners configuration. Either via the menu, its app or the scanners Web-GUI
 
 
 ## Where is YOUR scanner?
@@ -42,21 +41,18 @@ Already pinned Scanners will work fine, new scanners will only be detected if at
 
 If you experience any issues with this, you need to disable SAMBA, restart WSD4HA, enable SAMBA again. Hence both indicators should show green:  
 <img width="163" height="45" alt="grafik" src="https://github.com/user-attachments/assets/05af0df8-4322-4c89-ad0f-b0eb7b14ab37" />
+To make the scanner permanent available, even after restart of the App, you have to pin the scanner in the WSD4HAs GUI.
 
 Update: Since some versions, you can disable the WSDD service within the SAMBA server settings
 
 ## open topics / todo
-- make manual configuration functional
 - implement simple variant of ValidateScanTicket
 - decide automatically between simple and detailled variant of ValidateScanTicket
 - implement GetScannerElements[ScannerDescription]
 - merge globals.py + config.py to globalconfig.py
 - add WSD secure (Port 5358)
 - webinterface improvements:
-  - left column for tree with config_output/scanners/jobs/scans
   - display several details only in debug mode
-  - mouseover for tech details
-  - scan from UI
 ... 
 
 
