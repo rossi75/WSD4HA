@@ -8,7 +8,7 @@ So any documents can always be scanned to the anyways and always running server.
 If WSD4HA (or HomeAssistant) is being restarted, it looses its knowledge about any available scanners that are online. This is due to the fact that the (my!) scanner (C480W) sends out its discovery message only once (technically twice) directly after booting. With version 0.75 I introduced a pinned_scanners.json, which will be read at startup. Any scanner added to this list will be contacted after the applications restart.  
 WSD4HA only supports IPv4
 
-<img width="1917" height="621" alt="grafik" src="https://github.com/user-attachments/assets/b36d551e-2da0-4429-ac60-7e0378de83ec" />
+<img width="940" height="318" alt="grafik" src="https://github.com/user-attachments/assets/df13c306-c39d-4164-a787-d41fffdfb520" />
 
 ## Tested/confirmed scanners
 |  Brand  |   Type  | WSD auto-enabled? | WSD-register | scan from device  | scan from GUI | Remarks |
