@@ -11,7 +11,7 @@ WSD4HA only supports IPv4
 <br>
 <br>
 <p align="center">
-<img width="902" height="611" alt="v0.82.103" src="https://github.com/user-attachments/assets/b124979a-e713-423c-a827-78cd32fc7caf" />
+<img width="1916" height="407" alt="grafik" src="https://github.com/user-attachments/assets/620bc599-437e-4c5e-816f-9d97b957c5f3" />
 </p>
 <br>
 
