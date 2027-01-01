@@ -16,14 +16,14 @@ WSD4HA only supports IPv4
 <br>
 
 ## Tested/confirmed scanners
-|  Brand  |       Type      | Version | WSD auto-enabled? | WSD-register | scan from device  | scan from GUI | Remarks |
-|:-------:|:---------------:|:--------|:-----------------:|:------------:|:-----------------:|:-------------:|---------|
-| Samsung | C480W           | >0.75   | yes               | yes          | yes               | yes           |         |
-| Samsung | C430FW          | >0.75   | yes               | yes          | yes               | not tested    |         |
-| HP      | DJ2800          | >0.83   | no                | yes          | no                | yes           | WSD needs to be enabled in the printers GUI before usage                        |
-| HP      | DJ3057A         | -----   | no WSD possible   | ---          | ---               | ---           | no wscn:ScanDeviceType in HELLO message                                         |
-| HP      | Photosmart 7520 | >0.83   | yes               | yes          | yes               | yes           | from time to time, the device sends unexpected BYE, followed by a HELLO message |
-| Canon   | TS8150          | >0.82   | no                | yes          | no                | yes           | WSD needs to be enabled in the printers settings before usage                   |
+|  Brand  |       Type      | Version  | WSD auto-enabled? | WSD-register | scan from device  | scan from GUI | Remarks |
+|:-------:|:---------------:|:---------|:-----------------:|:------------:|:-----------------:|:-------------:|---------|
+| Samsung | C480W           | >=0.75   | yes               | yes          | yes               | yes           |         |
+| Samsung | C430FW          | >=0.75   | yes               | yes          | yes               | not tested    |         |
+| HP      | DJ2800          | >=0.83   | no                | yes          | no                | yes           | WSD needs to be enabled in the printers GUI before usage                        |
+| HP      | DJ3057A         | ------   | no WSD possible   | ---          | ---               | ---           | no wscn:ScanDeviceType in HELLO message                                         |
+| HP      | Photosmart 7520 | >=0.83   | yes               | yes          | yes               | yes           | from time to time, the device sends unexpected BYE, followed by a HELLO message |
+| Canon   | TS8150          | >=0.82   | no                | yes          | no                | yes           | WSD needs to be enabled in the printers settings before usage                   |
 
 If WSD is not enabled by default in the scanners config, you need to enable this in the scanners configuration. Either via the menu, its app or the scanners Web-GUI
 
