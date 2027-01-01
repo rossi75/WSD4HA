@@ -100,10 +100,7 @@ TEMPLATE_SUBSCRIBE_SAE = """<?xml version="1.0" encoding="utf-8"?>
         </wse:NotifyTo>
       </wse:Delivery>
       <wse:Expires>PT1H</wse:Expires>
-      <wse:Filter
-        Dialect="http://schemas.xmlsoap.org/ws/2006/02/devprof/Action">
-        http://schemas.microsoft.com/windows/2006/08/wdp/scan/ScanAvailableEvent
-      </wse:Filter>
+      <wse:Filter Dialect="http://schemas.xmlsoap.org/ws/2006/02/devprof/Action">http://schemas.microsoft.com/windows/2006/08/wdp/scan/ScanAvailableEvent</wse:Filter>
       <sca:ScanDestinations>
         <sca:ScanDestination>
           <sca:ClientDisplayName>{scan_to_name}</sca:ClientDisplayName>
@@ -455,7 +452,9 @@ TEMPLATE_RETRIEVE_DOCUMENT = """<?xml version="1.0" encoding="utf-8"?>
             <wsa:ReplyTo>
                 <wsa:Address>http://schemas.xmlsoap.org/ws/2004/08/addressing/role/anonymous</wsa:Address>
                 </wsa:ReplyTo>
-            <wsa:From><wsa:Address>urn:uuid:{from_uuid}</wsa:Address></wsa:From>
+            <wsa:From>
+                <wsa:Address>urn:uuid:{from_uuid}</wsa:Address>
+                </wsa:From>
             </soap:Header>
         <soap:Body>
             <sca:RetrieveImageRequest>
@@ -467,4 +466,34 @@ TEMPLATE_RETRIEVE_DOCUMENT = """<?xml version="1.0" encoding="utf-8"?>
                 </sca:RetrieveImageRequest>
             </soap:Body>
         </soap:Envelope>
+"""
+
+###################################################################################
+# TEMPLATE_HEARTBEAT
+# Heartbeat XML for port UDP/3702 and TCP/5357
+# ---------------------------------------------------------------------------------
+# from_uuid = WSDs HA-local UUID
+# to = WSDs HA-local UUID
+# msg_id = random message ID
+# ---------------------------------------------------------------------------------
+# service = "UDP_3702_WSD" or "TCP_5357_NOTIFY"
+# timestamp = DateTime when the message was created
+# ---------------------------------------------------------------------------------
+TEMPLATE_HEARTBEAT = """<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"
+               xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing"
+               xmlns:hb="https://github.com/rossi75/WSD4HA">
+  <soap:Header>
+    <wsa:From>
+        <wsa:Address>urn:uuid:{from_uuid}</wsa:Address>
+        </wsa:From>
+    <wsa:To>{to}</wsa:To>
+    <wsa:Action>WSD4HA/Heartbeat</wsa:Action>
+    <wsa:MessageID>urn:uuid:{msg_id}</wsa:MessageID>
+  </soap:Header>
+  <soap:Body>
+    <hb:Service>{service}</hb:Service>
+    <hb:Timestamp>{timestamp}</hb:Timestamp>
+  </soap:Body>
+</soap:Envelope>
 """

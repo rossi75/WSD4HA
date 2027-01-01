@@ -1,25 +1,46 @@
 # Changelog  
 
 ## upcoming
-- Health Check for discovery port 3704/UDP and notify port 5357/TCP is being triggered every 30 seconds to check if the services are still running  
-- rewrite the WSD-loop, looking deeper in which scanner needs the next attention  
-- with every update of the last_seen-state, the new timestamp is written into the pinned_scanners.json also. So a pinned scanner does get the timestamp when it was really seen, not when WSD4HA was started.  
+- rewrite the WSD-loop, looking deeper in which scanner needs the next attention
+- improve document list (search/pages/configurable lines/sort/...)
+- fix for changed IPs for the same UUID, see known issues, updates XADDR in pinned_scanners.json
+- use HomeAssistant Login
+- implement WSD secure
+- states via MQTT: Scanner with its UUID, name, IP and state details, recent jobs with details, number of files
+
+## 0.83 - 2026-12-19 - 2027-01-01
+- changed document list from last 50 to last 100 files
+- Health Check for discovery port 3702/UDP and notify port 5357/TCP is being triggered every 160 seconds to check if the services are still running or anything (like Samba) disturbs the service. See evidence for the 160 in internal_struct.md
+- new modern font in GUI
+- internal: no response for subscription renewal... ! -->   <soap:Header><wse:Identifier>None</wse:Identifier> --> <SOAP-ENV:Detail>The subscription ID is invalid.</SOAP-ENV:Detail>
+  fixed an issue with the HP, subscription renewal was not successful, because no subscription ID was recorded. Instead of in the Headers section, the HP provides the subscription ID in the SubscriptionManager section. now checking also SubscriptionManager section and improved parser code for error handling
+- free HDD-space is now shown in first row, with floopy disk icon
+- WSD4HA blocks receiving and retrieving new documents at 80% filled AND < 500 MB disk space, press the icon to re-enable the scan function manually for 30 minutes 
+- dark theme as standard, can be toggled in status row
+- scanner icon in GUI and as favicon
+- tested one more device (HP Photosmart 7520)
+- every 2nd row is lightgray now in every table, to distinguish the lines
+- less columns in the scanners list, but still available in debug mode (Firmware/Serial)
+- more tooltips for some details (now normally hidden in non-debug mode)
+- show tech details in job list only in debug mode
+- up to now, any scanner pinned had a last_seen-timestamp from when it was loaded from the file. But that is not the true value. So now with every update of the last_seen-state, the new timestamp is written into the pinned_scanners.json also. So a pinned scanner does get the timestamp when it was really last-seen, not when WSD4HA was re-started. Previously pinned scanners do not have this value and return a NONE until they are seen once
+- scanners name renaming, only for pinned scanners, auto-pinning if an unpinned scanner is being renamed. Can be reverted to the scanners reported name - if online
+- internal: changing scanner state now via SCANNER[].set_state(), not anymore directly through the struct SCANNER[].state=STATE.*
 
 ## 0.82 - 2026-12-08 - 2026-12-13
-- code review as preparation for scan from GUI, improved error handling in all send_* routines
+- internal: code review as preparation for scan from GUI, improved error handling in all send_* routines
 - Scan from GUI now available. Requests a standard scan ticket from scanner and then follows the normal path as if triggered from the device itself
-- App version now in GUI
-- tested three new devices
+- App version now in GUI (for me as dev also the subversion)
+- tested three new devices (DJ2800, DJ3057A, TS8150), see list in README.md
 - many attributes in the GUI are now hidden in normal mode, only available in DEBUG mode
 - removed config options for offline_timeout/displayname/not_idle/scan_folder/max_files
-- moved fixed configuration variables to globals.py
+- internal: moved fixed configuration variables to globals.py
 - states online/absent/error now with colors
-
 
 ## 0.81 - 2026-11-22 - 2026-11-23
 - sometimes a known and pinned Scanner/MFD starts up and WSD4HA receives a 500 Server Internal Error from the device (because WSD4HA tried to update its subscription, but was not subscripted....). New state after PINNED-state, is now DISCOVERED, not ONLINE
 - resetting timestamps to 'None' in case of receiving a BYE
-- renamed server.py to webserver.py
+- internal: renamed server.py to webserver.py
 - renamed first_seen to online_since  
 
 ## 0.80 - 2026-06-29

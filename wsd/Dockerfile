@@ -12,24 +12,18 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-#COPY config.yaml /app/
-#COPY main.py /app/
-#COPY config.py /app/
-#COPY scanner.py /app/
-#COPY wsd.py /app/
-#COPY webserver.py /app/
-
 COPY config.yaml .
 COPY config.py .
+COPY favicon.svg .
 COPY globals.py .
 COPY main.py .
 COPY parse.py .
 COPY scan_job.py .
 COPY scanner.py .
 COPY send.py .
-#COPY server.py .
 COPY templates.py .
 COPY tools.py .
+COPY translations/de.yaml ./translations
 COPY translations/en.yaml ./translations
 COPY webserver.py .
 COPY wsd.py .
@@ -37,6 +31,6 @@ COPY wsd.py .
 EXPOSE 8110
 EXPOSE 5357
 #VOLUME ["/share/scans":"/share/scans"]
-VOLUME ["/config/wsd4ha/scans"]
+#VOLUME ["/config/wsd4ha/scans"]
 
 CMD ["python3", "main.py"]

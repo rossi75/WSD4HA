@@ -11,35 +11,34 @@ import subprocess
 import sys
 import uuid
 import xml.etree.ElementTree as ET
-from globals import SCANNERS, FROM_UUID, USER_AGENT, LOG_LEVEL, STARTUP_DT, logger, DISPLAY, OFFLINE_TIMEOUT, PINNED_FILE, MAX_FILES, HTTP_PORT, NOTIFY_PORT, SCAN_FOLDER
-from tools import list_scanners, check_port, get_local_ip
+from globals import logger
+from tools import list_scanners, check_port, get_local_ip, disk_monitor
 import json
 import os
 import urllib.request
 
-STARTUP_DT = datetime.datetime.now().replace(microsecond=0)
+globals.STARTUP_DT = datetime.datetime.now().replace(microsecond=0)
 
-logger.info(f" ")
-logger.info(f"***************************************************************************************************************")
-logger.info(r"*                                                                                                             *")
-logger.info(r"*     __        ______  ____    ____                                    ____                  _               *")
-logger.info(r"*     \ \      / / ___||  _ \  / ___|  ___ __ _ _ __  _ __   ___ _ __  / ___|  ___ _ ____   _(_) ___ ___      *")
-logger.info(r"*      \ \ /\ / /\___ \| | | | \___ \ / __/ _` | '_ \| '_ \ / _ \ '__| \___ \ / _ \ '__\ \ / / |/ __/ _ \     *")
-logger.info(r"*       \ V  V /  ___) | |_| |  ___) | (_| (_| | | | | | | |  __/ |     ___) |  __/ |   \ V /| | (_|  __/     *")
-logger.info(r"*        \_/\_/  |____/|____/  |____/ \___\__,_|_| |_|_| |_|\___|_|    |____/ \___|_|    \_/ |_|\___\___|     *")
-logger.info(r"*             __              _   _                           _            _     _              _             *")
-logger.info(r"*            / _| ___  _ __  | | | | ___  _ __ ___   ___     / \   ___ ___(_)___| |_ __ _ _ __ | |_           *")
-logger.info(r"*           | |_ / _ \| '__| | |_| |/ _ \| '_ ` _ \ / _ \   / _ \ / __/ __| / __| __/ _` | '_ \| __|          *")
-logger.info(r"*           |  _| (_) | |    |  _  | (_) | | | | | |  __/  / ___ \\__ \__ \ \__ \ || (_| | | | | |_           *")
-logger.info(r"*           |_|  \___/|_|    |_| |_|\___/|_| |_| |_|\___| /_/   \_\___/___/_|___/\__\__,_|_| |_|\__|          *")
-logger.info(r"*                                                                                                             *")
-logger.info(f"*                                             {STARTUP_DT:%d.%m.%Y, %H:%M:%S}                                            *")
-logger.info(f"***************************************************************************************************************")
-logger.info(f"*                                          C O N F I G U R A T I O N                                          *")
-logger.info(f"***************************************************************************************************************")
+globals.logger.info(f" ")
+globals.logger.info(f"***************************************************************************************************************")
+globals.logger.info(r"*                                                                                                             *")
+globals.logger.info(r"*     __        ______  ____    ____                                    ____                  _               *")
+globals.logger.info(r"*     \ \      / / ___||  _ \  / ___|  ___ __ _ _ __  _ __   ___ _ __  / ___|  ___ _ ____   _(_) ___ ___      *")
+globals.logger.info(r"*      \ \ /\ / /\___ \| | | | \___ \ / __/ _` | '_ \| '_ \ / _ \ '__| \___ \ / _ \ '__\ \ / / |/ __/ _ \     *")
+globals.logger.info(r"*       \ V  V /  ___) | |_| |  ___) | (_| (_| | | | | | | |  __/ |     ___) |  __/ |   \ V /| | (_|  __/     *")
+globals.logger.info(r"*        \_/\_/  |____/|____/  |____/ \___\__,_|_| |_|_| |_|\___|_|    |____/ \___|_|    \_/ |_|\___\___|     *")
+globals.logger.info(r"*             __              _   _                           _            _     _              _             *")
+globals.logger.info(r"*            / _| ___  _ __  | | | | ___  _ __ ___   ___     / \   ___ ___(_)___| |_ __ _ _ __ | |_           *")
+globals.logger.info(r"*           | |_ / _ \| '__| | |_| |/ _ \| '_ ` _ \ / _ \   / _ \ / __/ __| / __| __/ _` | '_ \| __|          *")
+globals.logger.info(r"*           |  _| (_) | |    |  _  | (_) | | | | | |  __/  / ___ \\__ \__ \ \__ \ || (_| | | | | |_           *")
+globals.logger.info(r"*           |_|  \___/|_|    |_| |_|\___/|_| |_| |_|\___| /_/   \_\___/___/_|___/\__\__,_|_| |_|\__|          *")
+globals.logger.info(r"*                                                                                                             *")
+globals.logger.info(f"*                                             {globals.STARTUP_DT:%d.%m.%Y, %H:%M:%S}                                            *")
+globals.logger.info(f"***************************************************************************************************************")
+globals.logger.info(f"*                                          C O N F I G U R A T I O N                                          *")
+globals.logger.info(f"***************************************************************************************************************")
 
 # ---------------- Logging ----------------
-#logger.warning(f"Loglevel: {LOG_LEVEL}")
 
 globals.LOG_LEVEL = "INFO"
 try:
@@ -47,14 +46,14 @@ try:
         value = json.load(f).get("log_level")
     if isinstance(value, str) and value in ("ERROR", "WARNING", "INFO", "DEBUG"):
         globals.LOG_LEVEL = value
-        logger.info(f"[CONFIG] read log level from config")
+        globals.logger.info(f"[CONFIG] read log level from config")
     else:
-        logger.warning(f"[CONFIG] ignoring invalid log_level {value!r}, using INFO")   # logger does not exist yet
+        globals.logger.warning(f"[CONFIG] ignoring invalid log_level {value!r}, using INFO")   # globals.logger does not exist yet
 except Exception as e:
-    logger.warning(f"[CONFIG] could not read /data/options.json, using INFO: {e}")
+    globals.logger.warning(f"[CONFIG] could not read /data/options.json, using INFO: {e}")
 globals.DEBUG = (globals.LOG_LEVEL == "DEBUG")
-logger.setLevel(getattr(logging, globals.LOG_LEVEL))
-logger.info(f"[CONFIG] set log level to {globals.LOG_LEVEL} with globals.DEBUG={globals.DEBUG}")
+globals.logger.setLevel(getattr(logging, globals.LOG_LEVEL))
+globals.logger.info(f"[CONFIG] set log level to {globals.LOG_LEVEL} with globals.DEBUG={globals.DEBUG}")
 
 globals.VERSION = "unknown"
 try:
@@ -68,45 +67,34 @@ except Exception as e:
 globals.logger.info(f"[CONFIG] WSD4HA version {globals.VERSION}")
 
 # ---------------- HTTP-Port ----------------
-logger.info(f"HTTP-Port for UI: {HTTP_PORT}")
+globals.logger.info(f"HTTP-Port for UI: {globals.HTTP_PORT}")
 
 # ---------------- NOTIFY-Port ----------------
-logger.info(f"NOTIFY-Port for Scan Events: {NOTIFY_PORT}")
+globals.logger.info(f"NOTIFY-Port for Scan Events: {globals.NOTIFY_PORT}")
 
 # ---------------- User-Agent ----------------
-logger.info(f"User-Agent: {USER_AGENT}")
+globals.logger.info(f"User-Agent: {globals.USER_AGENT}")
 
 # ---------------- Local IP ----------------
-LOCAL_IP = get_local_ip()
-logger.info(f"Local IP: {LOCAL_IP}")
+globals.LOCAL_IP = get_local_ip()
+globals.logger.info(f"Local IP: {globals.LOCAL_IP}")
 
 # ---------------- UUID ----------------
-FROM_UUID = f"{uuid.uuid4()}"
-logger.info(f"FROM_UUID: {FROM_UUID}")
+globals.FROM_UUID = f"{uuid.uuid4()}"
+globals.logger.info(f"globals.FROM_UUID: {globals.FROM_UUID}")
 
 # ---------------- Display Entry ----------------
-logger.info(f"Destinations Entry on Scanner: {DISPLAY}")
+globals.logger.info(f"Destinations Entry on Scanner: {globals.DISPLAY}")
 
 # ---------------- OFFLINE_TIMEOUT ----------------
-logger.info(f"Offline Timeout: {OFFLINE_TIMEOUT}s")
+globals.logger.info(f"Offline Timeout: {globals.OFFLINE_TIMEOUT}s")
 
 # ---------------- SCAN-Folder Path ----------------
-logger.info(f"local Scan-Folder: {SCAN_FOLDER}")
-SCAN_PATH = Path(SCAN_FOLDER)
+globals.logger.info(f"local Scan-Folder: {globals.SCAN_FOLDER}")
+SCAN_PATH = Path(globals.SCAN_FOLDER)
 
 # ---------------- Pinned-File Path ----------------
-logger.info(f"local Pinned-File: {PINNED_FILE}")
-
-# ---------------- Max Files to show in GUI ----------------
-#raw = int(os.environ.get("MAX_FILES", 50))
-#logger.debug(f"MAX-Files from Environment: {raw}")
-#try:
-#    MAX_FILES = int(raw)
-#except ValueError:
-#    MAX_FILES = 50 # Fallback vom Fallback
-#    logger.warning(f"Reset to fallback value (should never reach this point)")
-#logger.info(f"max scanned files to show: {MAX_FILES}")
-
+globals.logger.info(f"local Pinned-File: {globals.PINNED_FILE}")
 
 #
 #

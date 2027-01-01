@@ -1,5 +1,7 @@
 import asyncio
 import datetime
+import globals
+from aiohttp import web
 from pathlib import Path
 from globals import SCANNERS, SCAN_JOBS, STATE, logger
 from tools import save_scanned_image
@@ -16,14 +18,14 @@ async def run_scan_job(scanjob_identifier: str):
 
     await asyncio.sleep(1)                   # Zwangspause für um die Notification erst einmal abzuarbeiten und dann hier nen freien Kopf zu haben.
     logger.debug(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [SCAN_JOB:run_job] short retirement nap is over !")
-    
+
     if scanjob_identifier not in SCAN_JOBS:
         logger.warning(f"could not find any existing job with ID {scanjob_identifier}. Skipping request")
         SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED   ## das wird fehlschlagen weil es die scanjob-ID ja nicht gibt !!
         return False
 
     # GetScannerElements[State] before requesting a ticket, do nothing while not in IDLE
-    SCAN_JOBS[scanjob_identifier].state == STATE.REQ_SCAN_STATE
+    SCAN_JOBS[scanjob_identifier].state = STATE.REQ_SCAN_STATE
     result = await request_scanner_elements_state(scanjob_identifier)
 
     if result:
@@ -34,7 +36,7 @@ async def run_scan_job(scanjob_identifier: str):
         return
 
     # GetScannerElements[ScannerConfiguration]
-    SCAN_JOBS[scanjob_identifier].state == STATE.REQ_DEF_TICKET
+    SCAN_JOBS[scanjob_identifier].state = STATE.REQ_DEF_TICKET
     result = await request_scanner_elements_configuration(scanjob_identifier)
 
     if result:
@@ -46,7 +48,7 @@ async def run_scan_job(scanjob_identifier: str):
 
 
     # GetScannerElements[DefaultScanTicket]
-    SCAN_JOBS[scanjob_identifier].state == STATE.REQ_DEF_TICKET
+    SCAN_JOBS[scanjob_identifier].state = STATE.REQ_DEF_TICKET
     result = await request_scanner_elements_def_ticket(scanjob_identifier)
 
     if result:
@@ -57,7 +59,7 @@ async def run_scan_job(scanjob_identifier: str):
         return
 
     # ValidateScanTicket Detail
-    SCAN_JOBS[scanjob_identifier].state == STATE.REQ_VAL_TICKET
+    SCAN_JOBS[scanjob_identifier].state = STATE.REQ_VAL_TICKET
     result = await request_validate_scan_ticket(scanjob_identifier)
 
     if result:
@@ -68,7 +70,7 @@ async def run_scan_job(scanjob_identifier: str):
         return
 
     # Ticket abholen, Ergebnis wird direkt in SCAN_JOBS[] geschrieben und gibt true für Erfolg, false für Misserfolg zurück
-    SCAN_JOBS[scanjob_identifier].state == STATE.SCAN_REQ_TICKET
+    SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_REQ_TICKET
     result = await request_scan_job_ticket(scanjob_identifier)
 
     if result:
@@ -80,8 +82,8 @@ async def run_scan_job(scanjob_identifier: str):
 
 
     # Bild abholen, Ergebnis wird direkt geparsed und der .document-Anteil in SCAN_JOBS[].document geschrieben. Gibt true für Erfolg, false für Misserfolg zurück
-    SCANNERS[SCAN_JOBS[scanjob_identifier].scan_from_uuid].state == STATE.ONLINE_BUSY
-    SCAN_JOBS[scanjob_identifier].state == STATE.SCAN_RETRIEVE_IMG
+    globals.SCANNERS[SCAN_JOBS[scanjob_identifier].scan_from_uuid].set_state(globals.STATE.ONLINE_BUSY)
+    SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_RETRIEVE_IMG
     result = await request_retrieve_image(scanjob_identifier)
 
     if result:
@@ -89,12 +91,12 @@ async def run_scan_job(scanjob_identifier: str):
     else:
         logger.info(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [SCAN_JOB:run_job] something went wrong with receiving data from scanner. Document {len(SCAN_JOBS[scanjob_identifier].document)} Bytes ")
         SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED
-        SCANNERS[SCAN_JOBS[scanjob_identifier].scan_from_uuid].state == STATE.ONLINE
+        globals.SCANNERS[SCAN_JOBS[scanjob_identifier].scan_from_uuid].set_state(globals.STATE.ONLINE)
         return
 
 
     # Bild auf HDD abspeichern
-    SCAN_JOBS[scanjob_identifier].state == STATE.SCAN_SAVING_DOCUMENT
+    SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_SAVING_DOCUMENT
     logger.info(f" saving document (more detailed later) from {SCANNERS[SCAN_JOBS[scanjob_identifier].scan_from_uuid].friendly_name or SCAN_JOBS[scanjob_identifier].scan_from_uuid} with scanjob ID {scanjob_identifier}")
     result = save_scanned_image(scanjob_identifier)
 
@@ -103,14 +105,14 @@ async def run_scan_job(scanjob_identifier: str):
     else:
         logger.info(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [SCAN_JOB:run_job] something went wrong with saving image")
         SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_FAILED
-        SCANNERS[SCAN_JOBS[scanjob_identifier].scan_from_uuid].state == STATE.ONLINE
+        globals.SCANNERS[SCAN_JOBS[scanjob_identifier].scan_from_uuid].set_state(globals.STATE.ONLINE)
         return
 
 
     # alles soweit erledigt
     SCAN_JOBS[scanjob_identifier].job_finished = datetime.datetime.now().replace(microsecond=0)
-    SCAN_JOBS[scanjob_identifier].state == STATE.SCAN_DONE
-    SCANNERS[SCAN_JOBS[scanjob_identifier].scan_from_uuid].state == STATE.ONLINE
+    SCAN_JOBS[scanjob_identifier].state = STATE.SCAN_DONE
+    globals.SCANNERS[SCAN_JOBS[scanjob_identifier].scan_from_uuid].set_state(globals.STATE.ONLINE)
     logger.info(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [SCAN_JOB:run_job] Scan Job done")
 
 

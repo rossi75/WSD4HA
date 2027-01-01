@@ -31,7 +31,15 @@
 # def create_pinned_scanners():
 #
 #
-# def create_heartbeat_xml(port: int):
+# def create_heartbeat_xml_UDP_3702_WSD(port: int):
+#
+#
+#
+#
+# async def disk_monitor():
+#    checks for enough disk space, sets global.SCANS_BLOCKED to FALSE/TRUE
+#
+#
 # ----------------------------------------------------------------------------
 
 import datetime
@@ -40,10 +48,15 @@ import logging
 import os
 import re
 import socket
+import uuid
 import xml.etree.ElementTree as ET
 import globals
-from config import FROM_UUID
+from globals import SCANS_BLOCKED, SCAN_FOLDER
+from templates import TEMPLATE_HEARTBEAT
 from urllib.parse import urlparse
+import shutil
+import asyncio
+import aiohttp
 
 # ---------------- lokale IP abfragen ----------------
 def get_local_ip():
@@ -103,8 +116,8 @@ def list_scanners():
     if globals.SCANNERS:
         globals.logger.info("[TOOLS:list]   ------>   known Scanners   <------")
         for i, s in enumerate(globals.SCANNERS.values(), start=1):
-            globals.logger.info(f"   [{i}] {s.friendly_name or s.uuid} @ {s.ip}, pinned={s.pinned}, state={s.state.value}")
-            globals.logger.debug(f"       --->  XADDR={s.xaddr}, online_since={s.online_since}, last_seen={s.last_seen}")
+            globals.logger.info(f"   [{i}] {s.friendly_name or s.uuid} @ {s.ip}, pinned={s.pinned}, state={s.state} ({s.state.value})")
+            globals.logger.debug(f"       --->  XADDR={s.xaddr}, online_since={s.online_since}, last_seen={s.last_seen}, subscr_timeout={s.subscription_timeout}")
     else:
         globals.logger.info("[TOOLS:list] no known Scanners in list")  
 
@@ -147,16 +160,12 @@ def find_scanner_by_endto_addr(endto_addr: str):
 
     globals.logger.debug(f"[TOOLS:find_scanner] searching for {endto_addr} in all known scanners")
 
-    endto_addr = endto_addr.strip().lstrip('/')  # führenden Slash entfernen
-    globals.logger.debug(f"   ---> endto_addr: {endto_addr}")
-
-#    for uuid, scanner in SCANNERS.items():
     for uuid, scanner in globals.SCANNERS.items():
         endto_compare = getattr(scanner, "end_to_addr", "")
         endto_compare = endto_compare.split('/')[-1]
-        logger.debug(f"   ---> endto_comp: {endto_compare}")
+        globals.logger.debug(f"   ---> endto_comp: {endto_compare}")
         if endto_compare and endto_addr in endto_compare:    # Teilstring-Suche
-            globals.logger.debug(f"[TOOLS:find_scanner] match found for {globals.SCANNERS[uuid].friendly_name or uuid} @ {SCANNERS[uuid].ip}")
+            globals.logger.debug(f"[TOOLS:find_scanner] match found for {globals.SCANNERS[uuid].friendly_name or uuid} @ {globals.SCANNERS[uuid].ip}")
             return uuid
 
     globals.logger.warning(f"[TOOLS:find_scanner] could not find {endto_addr} in any known scanners")
@@ -178,7 +187,7 @@ def save_scanned_image(scanjob_identifier):
 
     # FilePath checken
     globals.logger.info(f"   --->  scan_path: {globals.SCAN_FOLDER}")
-    globals.logger.info(f"   --->  from_uuid: {FROM_UUID}")
+    globals.logger.info(f"   --->  from_uuid: {globals.FROM_UUID}")
 
     # Friendly-Name säubern
     safe_name = re.sub(r"[^A-Za-z0-9_\-]", "_", globals.SCANNERS[globals.SCAN_JOBS[scanjob_identifier].scan_from_uuid].friendly_name.strip())
@@ -220,14 +229,13 @@ def save_scanned_image(scanjob_identifier):
 
 # ---------------- load the pinned scanners ----------------
 def load_pinned_scanners():
-    from config import PINNED_FILE
-    if not os.path.exists(PINNED_FILE):
-        globals.logger.error(f"Could not find file {PINNED_FILE}")
+    if not os.path.exists(globals.PINNED_FILE):
+        globals.logger.error(f"Could not find file {globals.PINNED_FILE}")
         return []
     try:
-        with open(PINNED_FILE, "r", encoding="utf-8") as f:
+        with open(globals.PINNED_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
-        globals.logger.debug(f"[TOOLS:load_scanners] Found any pinned scanners in {PINNED_FILE}")
+        globals.logger.debug(f"[TOOLS:load_scanners] Found any pinned scanners in {globals.PINNED_FILE}")
         return data.get("scanners", [])
     except Exception as e:
         globals.logger.error(f"[TOOLS:load_scanners] Could not load pinned scanners: {e}")
@@ -238,22 +246,104 @@ def load_pinned_scanners():
 def create_pinned_scanners():
     from scanner import Scanner
     for entry in load_pinned_scanners():
-        globals.logger.info(f"[TOOLS:create_pinned] creating pinned scanner: {entry}")
-        uuid = entry["uuid"]
-        xaddr = entry["xaddr"]
-        ip = urlparse(xaddr).hostname
-        globals.SCANNERS[uuid] = Scanner(uuid=uuid, ip=ip, xaddr=xaddr)
+        globals.logger.info(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [TOOLS:create_pinned] creating pinned scanner: {entry}")
+        uuid      = entry["uuid"]
+        xaddr     = entry["xaddr"]
+        ip        = urlparse(xaddr).hostname
+
+        last_seen = None
+        raw = entry.get("last_seen")        # missing in files written by older versions
+        if raw:
+            try:
+                last_seen = datetime.datetime.fromisoformat(raw)
+            except ValueError:
+                globals.logger.warning(f"[TOOLS:create_pinned] invalid last_seen {raw!r} for {uuid}, ignoring it")
+
+        globals.SCANNERS[uuid]               = Scanner(uuid=uuid, ip=ip, xaddr=xaddr)
         globals.SCANNERS[uuid].friendly_name = entry["friendly_name"]
-        globals.SCANNERS[uuid].pinned = True
-        globals.SCANNERS[uuid].state = globals.STATE.PINNED
+        globals.SCANNERS[uuid].pinned        = True
+        globals.SCANNERS[uuid].last_seen     = last_seen
+        globals.SCANNERS[uuid].online_since  = None
+        globals.SCANNERS[uuid].set_state(globals.STATE.PINNED)
+
+# ---------------- check disk space ----------------
+async def disk_monitor():
+    globals.logger.debug(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [TOOLS:disk_monitor] entering disk_monitor loop")
+    while True:
+        sleep_for = globals.DISK_CHECK_INTERVAL_SECONDS
+        try:
+            now = datetime.datetime.now()
+            usage = shutil.disk_usage(SCAN_FOLDER)
+            globals.DISK_FREE_PCT = 100 - (usage.used / (usage.used + usage.free) * 100)
+            globals.DISK_FREE_GB = usage.free / 1024 ** 3
+            globals.DISK_FULL = globals.DISK_FREE_PCT < globals.DISK_MIN_FREE_PCT and globals.DISK_FREE_GB < globals.DISK_MIN_FREE_GB
+            globals.logger.debug(f"[TOOLS:disk_monitor] {globals.DISK_FREE_PCT:.1f}% free, {globals.DISK_FREE_GB:.1f} GB free, DISK_FULL={globals.DISK_FULL}")
+
+            if not globals.DISK_FULL:
+                globals.DISK_OVERRIDE_UNTIL = None
+            override_active = globals.DISK_OVERRIDE_UNTIL is not None and now < globals.DISK_OVERRIDE_UNTIL
+            if globals.DISK_OVERRIDE_UNTIL is not None and not override_active:
+                globals.logger.info("[TOOLS:disk_monitor] manual release is over")
+                globals.DISK_OVERRIDE_UNTIL = None
+
+            was_blocked = globals.SCANS_BLOCKED
+            globals.SCANS_BLOCKED = globals.DISK_FULL and not override_active
+            if globals.SCANS_BLOCKED and not was_blocked:
+                globals.logger.error(f"[TOOLS:disk_monitor] only {globals.DISK_FREE_GB:.1f} GB free ({globals.DISK_FREE_PCT:.1f}% free), scans are blocked")
+            elif was_blocked and not globals.DISK_FULL:
+                globals.logger.info("[TOOLS:disk_monitor] enough free space again, scans are allowed")
+
+            if override_active:    # wake up exactly when the release ends
+                sleep_for = max(1, min(sleep_for, (globals.DISK_OVERRIDE_UNTIL - now).total_seconds() + 1))
+        except Exception as e:
+            globals.logger.warning(f"[TOOLS:disk_monitor] could not read disk usage: {e}")
+
+        await asyncio.sleep(sleep_for)
+
+    globals.logger.warning(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [TOOLS:disk_monitor] left disk_monitor loop !!")
 
 
-# ---------------- build the heartbeat xml ----------------
-def create_heartbeat_xml(port: int) -> bytes:
-    ts = datetime.datetime.now().replace(microsecond=0).isoformat()
-    xml = f"<WSD4HA_Heartbeat><Timestamp>{ts}</Timestamp></WSD4HA_Heartbeat>"
-    return xml.encode("utf-8")
 
+# ---------------- heartbeat procedure ------------------
+async def port_heartbeat():
+    await asyncio.sleep(3)      # give the listeners time to bind
+    globals.logger.debug(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [TOOLS:port_heartbeat] entered port_heartbeat loop")
+
+    async with aiohttp.ClientSession() as session:
+        while True:
+            sent_at = datetime.datetime.now().replace(microsecond=0)
+            msg_id = uuid.uuid4()
+            payload = TEMPLATE_HEARTBEAT.format(from_uuid=globals.FROM_UUID, to=globals.LOCAL_IP, msg_id=msg_id, timestamp=sent_at.isoformat(), service="UDP_3702_WSD")
+            globals.logger.debug(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [TOOLS:port_heartbeat_wsd] xml_payload={payload}")
+
+            # ---- UDP 3702 (WSD) ----
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                    s.sendto(payload.encode("utf-8"), ("127.0.0.1", 3702))
+                globals.logger.debug("[HEARTBEAT:udp_3702] sent")
+            except OSError as e:
+                globals.logger.debug(f"[HEARTBEAT:udp_3702] send failed: {e}")
+
+            await asyncio.sleep(3)      # give the listeners time to bind
+
+            # ---- TCP 5357 (Notify) ----
+            sent_at = datetime.datetime.now().replace(microsecond=0)
+            msg_id = uuid.uuid4()
+            url = f"http://127.0.0.1:5357/{globals.FROM_UUID}"
+            payload = TEMPLATE_HEARTBEAT.format(from_uuid=globals.FROM_UUID, to=globals.LOCAL_IP, msg_id=msg_id, timestamp=sent_at.isoformat(), service="TCP_5357_NOTIFY")
+            globals.logger.debug(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [TOOLS:port_heartbeat_notify] url={url}")
+            globals.logger.debug(f"xml_payload={payload}")
+            try:
+                async with session.post(f"{url}", data=payload,
+                                        headers={"Content-Type": "application/xml"},
+                                        timeout=aiohttp.ClientTimeout(total=5)) as resp:
+                    globals.logger.debug(f"[HEARTBEAT:tcp_5357] sent, status {resp.status}")
+            except Exception as e:
+                globals.logger.debug(f"[HEARTBEAT:tcp_5357] send failed: {e}")
+
+            await asyncio.sleep(globals.PORTCHECK_INTERVAL)
+
+        globals.logger.warning(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [TOOLS:port_heartbeat] left port_heartbeat loop !! Should never reach this point !")
 
 #
 #

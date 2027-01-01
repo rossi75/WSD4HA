@@ -8,8 +8,6 @@ import time
 import threading
 import uuid
 import xml.etree.ElementTree as ET
-from config import OFFLINE_TIMEOUT, FROM_UUID
-#from globals import LISTENING_UDP_3702_WSD, SCANNERS, SCAN_JOBS, NAMESPACES, STATE, logger
 import globals
 from pathlib import Path
 from scanner import Scanner
@@ -18,7 +16,7 @@ from tools import list_scanners, pick_best_xaddr
 
 # ---------------- Message handler ----------------
 async def discovery_processor(data, addr):
-    globals.logger.info(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [WSD:Disc_Proc] Processing something from {addr[0]}")
+    globals.logger.info(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [WSD:discovery_processor] Processing something from {addr[0]}")
     globals.logger.debug(f"   ---> received addr: {addr}")
     globals.logger.debug(f"   ---> received data:\n{data}")
 
@@ -30,22 +28,8 @@ async def discovery_processor(data, addr):
         globals.logger.error("[WSD:dp] Exception while reading from ET")
         return
 
-    # --- own Keep-Alive, no real WSD-Traffic ---
-    if root.tag == "WSD4HA_Heartbeat":
-        ts_text = root.findtext("Timestamp")
-        port_text = root.findtext("Port")
-        try:
-            sent_at = datetime.datetime.fromisoformat(ts_text)
-            latency = (datetime.datetime.now() - sent_at).total_seconds()
-        except (TypeError, ValueError):
-            latency = None
-        globals.logger.debug(f"[WSD:Heartbeat] received Heartbeat for Port {port_text} at {sent_at} with a latency of {latency}s")
-        if port_text == "3702":
-            globals.PORT_3702_LAST_HEARTBEAT = datetime.datetime.now()
-        return
-
     
-    # UUID (without urn:uuid:)
+    # extract clean UUID (without urn:uuid:)
     uuid_raw = root.find(".//wsa:Address", globals.NAMESPACES)
     uuid = None
     if uuid_raw is not None and uuid_raw.text:
@@ -59,7 +43,7 @@ async def discovery_processor(data, addr):
     action_elem = root.find(".//wsa:Action", globals.NAMESPACES)
     action_text = None
     if action_elem is not None and action_elem.text:
-        action_text = action_elem.text.split("/")[-1]  # → "Hello|Bye|Probe"
+        action_text = action_elem.text.split("/")[-1]  # → "Hello|Bye|Probe|Heartbeat"
 
     # extract Device Capability        
     types_elem = root.find(".//wsd:Types", globals.NAMESPACES)
@@ -94,34 +78,48 @@ async def discovery_processor(data, addr):
     
             s.ip = ip
             s.xaddr = xaddr
-            s.last_seen = datetime.datetime.now()
+            s.last_seen = datetime.datetime.now().replace(microsecond=0)
     
             # Falls der Scanner neu gestartet wurde (dann isser ja ggf schon bekannt und bringt die Struktur durcheinander)
             if s.state == globals.STATE.ABSENT or s.state == globals.STATE.DISCOVERED:
-                s.state = globals.STATE.DISCOVERED
-                globals.logger.info(f"[WSD:HELLO] Scanner '{s.friendly_name}' is online again, starting discovery process")
+                s.update()
+                s.set_state(globals.STATE.DISCOVERED)
+                globals.logger.info(f"[WSD:HELLO] Scanner '{s.friendly_name}' is online again, starting discovery process. Waiting for pick up from WSD:STATE_MONITOR")
             # Falls der Scanner nur aus der Persistenz geladen wurde
             elif s.state == globals.STATE.PINNED:
-                s.state = globals.STATE.DISCOVERED
-                globals.logger.info(f"[WSD:HELLO] Pinned scanner '{s.friendly_name}' is now online, starting discovery process")
+                s.update()
+                s.set_state(globals.STATE.DISCOVERED)
+                globals.logger.info(f"[WSD:HELLO] Pinned scanner '{s.friendly_name}' is now online, starting discovery process. Waiting for pick up from WSD:STATE_MONITOR")
+            elif s.state == globals.STATE.ERROR:
+                globals.logger.info(f"[WSD:HELLO] Errored scanner '{s.friendly_name}' seen again. Doing nothing.")
             else:
                 s.update()
-                globals.logger.info(f"[WSD:HELLO] Known scanner seen again: {s.friendly_name} ({ip})")
+                s.set_state(globals.STATE.ONLINE)
+                globals.logger.info(f"[WSD:HELLO] Known scanner seen again: {s.friendly_name} ({ip}, state={s.state})")
     
         list_scanners()
 
     elif action_text == "Bye":
         globals.logger.info(f"[WSD:BYE] Bye for uuid: {uuid}")
         if uuid in globals.SCANNERS:
-            globals.SCANNERS[uuid].state = globals.STATE.ABSENT
-            globals.SCANNERS[uuid].online_since = None
-            globals.SCANNERS[uuid].subscription_last_seen = None
             if globals.SCANNERS[uuid].pinned is True:
+                globals.SCANNERS[uuid].set_state(globals.STATE.ABSENT)
+                globals.SCANNERS[uuid].online_since           = None
+                globals.SCANNERS[uuid].subscription_last_seen = None
+                globals.SCANNERS[uuid].subscription_timeout   = 0
                 globals.logger.info(f"[WSD:BYE] Scanner has gone, but needs to stay known because it is pinned: {globals.SCANNERS[uuid].friendly_name} ({ip})")
             else:
                 globals.logger.warning(f"[WSD:BYE] Scanner has gone, deleting: {globals.SCANNERS[uuid].friendly_name} ({ip})")
                 del globals.SCANNERS[uuid]
         list_scanners()
+
+    # --- own Keep-Alive, no real WSD-Traffic ---
+    elif action_text == "Heartbeat":
+        globals.logger.info(f"[WSD:Heartbeat] received Heartbeat from uuid: {uuid}")
+
+        globals.LAST_HEARTBEAT_UDP_3702_WSD = datetime.datetime.now()
+        globals.logger.debug(f"[WSD:Heartbeat] set new timestamp for WSD Port 3702/UDP to {globals.LAST_HEARTBEAT_UDP_3702_WSD}")
+        return
     else:
         globals.logger.warning(f"[WSD:Message] received unrecognized operation {action_text} from {ip}")
 
@@ -169,86 +167,118 @@ async def state_monitor():
 
         for uuid, scanner in globals.SCANNERS.items():
             globals.logger.info(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [WSD:state_mon] Checking State and Timer for {scanner.friendly_name} @ {scanner.ip}...")
+
             status = scanner.state.value
-            age = (now - scanner.last_seen).total_seconds()
+            if scanner.last_seen is not None:
+                last_seen_age = (now - scanner.last_seen).total_seconds()
+            else:
+                last_seen_age = None
             globals.logger.info(f"    --->              state: {status} ({scanner.state})")
             globals.logger.debug(f"   --->       online_since: {scanner.online_since}")
-            globals.logger.info(f"    --->          last_seen: {scanner.last_seen}          age: {age} seconds old")
+            globals.logger.info(f"    --->          last_seen: {scanner.last_seen}          age: {last_seen_age} seconds old")
+            subscr_age = None
             if scanner.subscription_last_seen is not None:
                 subscr_age = (now - scanner.subscription_last_seen).total_seconds()
                 globals.logger.info(f"      ---> subscr_last_seen: {scanner.subscription_last_seen}          age: {subscr_age} seconds old")
-            
+
             if scanner.state.value in "online":          # auch die Sub-Stati für renew haben "online" als value
                 # 3/4-Check for subscription
                 if subscr_age >= (globals.SCANNERS[uuid].subscription_timeout * 0.75):
-                    scanner.state = globals.STATE.SUBSCR_RNW_3_4_PENDING
+                    globals.SCANNERS[uuid].set_state(globals.STATE.SUBSCR_RNW_3_4_PENDING)
                     globals.logger.warning(f"[WSD:Heartbeat] ---> proceeding 3/4-Check for Subscription")
                     try:
                         asyncio.create_task(send_subscription_renew(uuid))                # update_subscription() später im parser
                     except Exception as e:
-                        scanner.state = globals.STATE.ABSENT
+                        globals.SCANNERS[uuid].set_state(globals.STATE.ABSENT)
                         globals.logger.warning(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} Could not reach scanner {scanner.friendly_name} @ {scanner.ip}. Last subscription at {scanner.subscription_last_seen}. Response is {str(e)}")
 
                 # Halbzeit-Check for subscription
                 elif subscr_age >= (globals.SCANNERS[uuid].subscription_timeout / 2):
-                    scanner.state = globals.STATE.SUBSCR_RNW_1_2_PENDING
+                    globals.SCANNERS[uuid].set_state(globals.STATE.SUBSCR_RNW_1_2_PENDING)
                     globals.logger.info(f"[WSD:Heartbeat] ---> proceeding Halftime-Check for Subscription")
                     try:
                         asyncio.create_task(send_subscription_renew(uuid))                # update_subscription() später im parser
                     except Exception as e:
                         globals.logger.warning(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} Could not reach scanner {scanner.friendly_name} @ {scanner.ip}. Last subscription at {scanner.subscription_last_seen}. Response is {str(e)}")
 
-                # 3/4-Check Online
-                elif age >= (OFFLINE_TIMEOUT * 0.75):
+                # Experimental for debugging, all 5 minutes Check for subscription
+                elif globals.DEBUG and subscr_age >= 300:
+                    globals.SCANNERS[uuid].set_state(globals.STATE.SUBSCR_RNW_1_2_PENDING)
+                    globals.logger.info(f"[WSD:Heartbeat] ---> proceeding Check for Subscription all 300 seconds while debugging")
+                    try:
+                        asyncio.create_task(send_subscription_renew(uuid))                # update_subscription() später im parser
+                    except Exception as e:
+                        globals.logger.warning(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} Could not reach scanner {scanner.friendly_name} @ {scanner.ip}. Last subscription at {scanner.subscription_last_seen}. Response is {str(e)}")
+
+                # 3/4-Check Online for probe
+                elif last_seen_age is not None and last_seen_age >= (globals.OFFLINE_TIMEOUT * 0.75):
                     globals.logger.warning(f"[WSD:Heartbeat] ---> proceeding 3/4-Check")
                     try:
                         asyncio.create_task(send_probe(uuid))
                     except Exception as e:
                         globals.logger.warning(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} Could not reach scanner {scanner.friendly_name} @ {scanner.ip}. Last seen at {scanner.last_seen}. Response is {str(e)}")
 
-                # Halbzeit-Check Online
-                elif age >= (OFFLINE_TIMEOUT / 2):
+                # Halbzeit-Check Online for probe
+                elif last_seen_age is not None and last_seen_age >= (globals.OFFLINE_TIMEOUT / 2):
                     globals.logger.info(f"[WSD:Heartbeat] ---> proceeding Halftime-Check")
                     try:
                         asyncio.create_task(send_probe(uuid))
                     except Exception as e:
                         globals.logger.warning(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} Could not reach scanner with {scanner.friendly_name} @ {scanner.ip}. Last seen at {scanner.last_seen}. Response is {str(e)}")
     
-            if scanner.state in globals.STATE.TF_GET_PARSED:
-                globals.logger.info(f"[WSD:state_mon] Transfer/Get parsed, subscribing to EP...")
+            if scanner.state in globals.STATE.DISCOVERED:
+                globals.logger.info(f"[WSD:state_mon] Fresh discovered, now probing...")
                 try:
-                    asyncio.create_task(send_subscription_ScanAvailableEvent(uuid))
+                    asyncio.create_task(send_probe(uuid))
                 except Exception as e:
-                    scanner.state = globals.STATE.ERROR
-                    globals.logger.warning(f"Anything went wrong while parsing the subscribe attempt from {scanner.friendly_name} @ {scanner.ip}, response is {str(e)}")
-
-            if scanner.state in globals.STATE.PROBE_PARSED:
-                globals.logger.info(f"[WSD:state_mon] probe parsed, get endpoint details...")
-                try:
-                    asyncio.create_task(send_transfer_get(uuid))
-                except Exception as e:
-                    scanner.state = globals.STATE.ERROR
-                    globals.logger.warning(f"Anything went wrong while parsing the XML-Probe from {scanner.friendly_name} @ {scanner.ip}, response is {str(e)}")
+                    globals.SCANNERS[uuid].set_state(globals.STATE.ERROR)
+                    globals.logger.warning(f"Anything went wrong while probing {scanner.friendly_name} @ {scanner.ip}, response is {str(e)}")
 
             if scanner.state in globals.STATE.PINNED:
                 globals.logger.info(f"[WSD:state_mon] Fresh loaded from pinning, now probing...")
                 try:
                     asyncio.create_task(send_probe(uuid))
                 except Exception as e:
-                    scanner.state = globals.STATE.ERROR
+                    globals.SCANNERS[uuid].set_state(globals.STATE.ERROR)
                     globals.logger.warning(f"Anything went wrong while probing {scanner.friendly_name} @ {scanner.ip}, response is {str(e)}")
 
-            if scanner.state in globals.STATE.DISCOVERED:
-                globals.logger.info(f"[WSD:state_mon] Fresh discovered, now probing...")
+            # if subscription_timeout!=0, we are already subscripted, so a PROBING-State is while normal working and there is no need to do the full subscription process again
+            # subscription_last_seen will be stamped as soon as PROBING is set, so if there is no response, we need to go back to absent.
+            if scanner.state in globals.STATE.PROBING and subscr_age > 5 and scanner.subscription_timeout == 0:   
+                globals.logger.info(f"[WSD:state_mon] probe timeout, setting state to absent...")
+                scanner.set_state(globals.STATE.ABSENT)                              # da isser fott
+                scanner.subscription_last_seen = None                                # make the entry look normal again
+
+            if scanner.state in globals.STATE.PROBE_PARSED:
+                globals.logger.info(f"[WSD:state_mon] probe parsed, get endpoint details...")
                 try:
-                    asyncio.create_task(send_probe(uuid))
+                    asyncio.create_task(send_transfer_get(uuid))
                 except Exception as e:
-                    scanner.state = globals.STATE.ERROR
-                    globals.logger.warning(f"Anything went wrong while probing {scanner.friendly_name} @ {scanner.ip}, response is {str(e)}")
+                    globals.SCANNERS[uuid].set_state(globals.STATE.ERROR)
+                    globals.logger.warning(f"Anything went wrong while parsing the XML-Probe from {scanner.friendly_name} @ {scanner.ip}, response is {str(e)}")
+
+            if scanner.state in globals.STATE.TF_GET_PARSED:
+                globals.logger.info(f"[WSD:state_mon] Transfer/Get parsed, subscribing to EP...")
+                try:
+                    asyncio.create_task(send_subscription_ScanAvailableEvent(uuid))
+                except Exception as e:
+                    globals.SCANNERS[uuid].set_state(globals.STATE.ERROR)
+                    globals.logger.warning(f"Anything went wrong while parsing the subscribe attempt from {scanner.friendly_name} @ {scanner.ip}, response is {str(e)}")
 
             # Timeout überschritten → offline markieren, damit werden alle Zwischenstati erschlagen, für den Fall dass was hängen geblieben ist und auch für ERROR
-            if (age > OFFLINE_TIMEOUT or (subscr_age > scanner.subscription_timeout) and scanner.state not in {globals.STATE.ABSENT, globals.STATE.TO_REMOVE}):
-                globals.logger.warning(f"[WSD:Heartbeat] --> mark as offline")
+#            if (last_seen_age > globals.OFFLINE_TIMEOUT or (subscr_age > scanner.subscription_timeout) and scanner.state not in {globals.STATE.ABSENT, globals.STATE.TO_REMOVE}):
+#                globals.logger.warning(f"[WSD:Heartbeat] --> mark as offline")
+#                scanner.mark_absent()
+            reason = None
+            if last_seen_age is not None and scanner.state not in {globals.STATE.ABSENT, globals.STATE.TO_REMOVE}:
+                if last_seen_age > globals.OFFLINE_TIMEOUT:
+                    reason = f"[WSD:Heartbeat] no sign of life for {last_seen_age:.0f} seconds, limit are {globals.OFFLINE_TIMEOUT} seconds"
+                elif scanner.subscription_last_seen is not None and subscr_age > scanner.subscription_timeout and scanner.state not in (globals.STATE.PINNED, globals.STATE.DISCOVERED, globals.STATE.PROBING, globals.STATE.PROBE_PARSING, globals.STATE.PROBE_PARSED, globals.STATE.TF_GET_PENDING, globals.STATE.TF_GET_PARSING, globals.STATE.TF_GET_PARSED):
+                    reason = f"[WSD:Heartbeat] subscription not renewed for {subscr_age:.0f} seconds, limit are {scanner.subscription_timeout} seconds"
+                else:
+                    globals.logger.debug(f"[WSD:Heartbeat] --> could not find any evidence to mark this device as offline")
+            if reason:
+                globals.logger.warning(f"[WSD:Heartbeat] --> mark as offline: {reason}")
                 scanner.mark_absent()
 
             # Nach Ablauf von Timeout+Offline → entfernen
@@ -279,6 +309,35 @@ async def state_monitor():
             for job_id in expired_jobs:
                 del globals.SCAN_JOBS[job_id]
 
+        # check for timeouts and stati
+        now = datetime.datetime.now()
+        globals.logger.debug(f"[WSD:timeouts] checking for timeouts and disk space")
+
+        globals.logger.debug(f"[WSD:timeouts] DISK_FULL={globals.DISK_FULL}, DISK_OVERRIDE_UNTIL={globals.DISK_OVERRIDE_UNTIL}, SCANS_BLOCKED={globals.SCANS_BLOCKED}")
+        if globals.DISK_FULL and globals.DISK_OVERRIDE_UNTIL is not None and now > globals.DISK_OVERRIDE_UNTIL:
+            globals.SCANS_BLOCKED = True             # disk full AND no manual release active anymore
+            globals.DISK_OVERRIDE_UNTIL = None
+            globals.logger.debug(f"not enough disk space, blocking further scans. SCANS_BLOCKED={globals.SCANS_BLOCKED}, DISK_OVERRIDE_UNTIL={globals.DISK_OVERRIDE_UNTIL}")
+
+        if globals.LAST_HEARTBEAT_UDP_3702_WSD is not None:
+            timeout = globals.LAST_HEARTBEAT_UDP_3702_WSD + datetime.timedelta(seconds=globals.PORTCHECK_INTERVAL) + datetime.timedelta(seconds=10)
+            globals.logger.debug(f"[WSD:timeouts] LAST_HEARTBEAT_UDP_3702_WSD={globals.LAST_HEARTBEAT_UDP_3702_WSD}, LISTENING_UDP_3702_WSD={globals.LISTENING_UDP_3702_WSD}, timeout={timeout}")
+            if timeout < now:
+                globals.LISTENING_UDP_3702_WSD = False
+                globals.logger.warning(f"[WSD:timeouts] did not receive an answer within the timeout interval. Marked the WSD port 3702/UDP as down. LISTENING_UDP_3702_WSD={globals.LISTENING_UDP_3702_WSD}")
+            else:
+                globals.LISTENING_UDP_3702_WSD = True
+
+        if globals.LAST_HEARTBEAT_TCP_5357_NOTIFY is not None:
+            timeout = globals.LAST_HEARTBEAT_TCP_5357_NOTIFY + datetime.timedelta(seconds=globals.PORTCHECK_INTERVAL) + datetime.timedelta(seconds=10)
+            globals.logger.debug(f"[WSD:timeouts] LAST_HEARTBEAT_TCP_5357_NOTIFY={globals.LAST_HEARTBEAT_TCP_5357_NOTIFY}, LISTENING_TCP_5357_NOTIFY={globals.LISTENING_TCP_5357_NOTIFY}, timeout={timeout}")
+            if timeout < now:
+                globals.LISTENING_TCP_5357_NOTIFY = False
+                globals.logger.warning(f"[WSD:timeouts] did not receive an answer within the timeout interval. Marked the Notify port 5357/TCP as down. LISTENING_TCP_5357_NOTIFY={globals.LISTENING_TCP_5357_NOTIFY}")
+            else:
+                globals.LISTENING_TCP_5357_NOTIFY = True
+
+        # Schlafenszeit festlegen
         active_states = {
             globals.STATE.ONLINE,
             globals.STATE.ABSENT,
@@ -296,8 +355,7 @@ async def state_monitor():
             await asyncio.sleep(20)
         else:                                                                            # Keine aktiven Scanner
             globals.logger.debug(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [WSD:sleep] goodnight")
-            await asyncio.sleep(OFFLINE_TIMEOUT / 7)
-
+            await asyncio.sleep(globals.OFFLINE_TIMEOUT / 7)
 
         # bei allen Zuständen außer [...] die kurze Pause
 #        if any (scanner.state not in {STATE.ONLINE,
@@ -318,4 +376,6 @@ async def state_monitor():
 #            await asyncio.sleep(OFFLINE_TIMEOUT / 7) # damit wir iwie auf nen krummen Wert kommen
 
         globals.logger.debug(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [WSD:sleep] back in town")
+
+    globals.logger.error(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [WSD:state_monitor] STATE_MONITOR has left the building, This message should never appear !")
 
