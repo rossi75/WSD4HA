@@ -1,0 +1,9 @@
+configuration:
+  log_level:
+    name: Log level
+    description: >-
+      Wie viele Informationen möchten wir im Log sehen?
+network:
+  8110/tcp: WSD4HA Benutzeroberfläche
+  5357/tcp: WSD Serviceport
+#  3702/udp: port to receive the WSD notifications
