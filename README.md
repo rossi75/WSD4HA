@@ -1,12 +1,12 @@
 # WSD4HA
 
-provides a simple WSD protocol for scanning documents into homeassistants file system
+provides a simple WSD (Web Services for Devices) protocol for scanning documents into homeassistants file system
 
-Creating a WSD service in Home Assistant for my Samsung C480W.  
-So any documents can always be scanned from your multi-functional device to the anyways and always running server. The files are saved into /share/wsd4ha/scans/. Afterwards those documents can be downloaded or processed from any OCR software like paperless or so. Maybe other ~printers~ scanners are working too?
+The initial idea was to create a WSD service in Home Assistant for my Samsung C480W. Actually, more and more scanners are supported  
+So any documents can always be scanned from your multi-functional device to the anyways and always running server. The files are saved into /share/wsd4ha/scans/. Afterwards those documents can be downloaded or processed from any OCR software like paperless or so. Other ~printers~ scanners are working too, see the list below  
 
 If WSD4HA (or HomeAssistant) is being restarted, it looses its knowledge about any available scanners that are online. This is due to the fact that the (my!) scanner (C480W) sends out its discovery message only once (technically twice) directly after booting. With version 0.75 I introduced a pinned_scanners.json, which will be read at startup. Any scanner added to this list will be contacted after the applications restart. You can rename any scanner since v0.83, it will be pinned automatically  
-WSD4HA only supports IPv4
+WSD4HA only supports IPv4  
 <br>
 <br>
 <br>
@@ -28,10 +28,10 @@ WSD4HA only supports IPv4
 If WSD is not enabled by default in the scanners config, you need to enable this in the scanners configuration. Either via the menu, its app or the scanners Web-GUI
 
 ## How the GUI works
-see userguide.md
+see the upcoming userguide.md
 
 ## Where is YOUR scanner?
-Actually with the improvements for 0.83, WSD4HA SHOULD work with a wide range of scanners. If your scanner is not being recognized by WSD4HA, enable the debug option and restart your scanner. As soon as it is connected to the network, the logs will give me a hint what goes wrong.  
+Actually with the improvements for 0.83, WSD4HA _SHOULD_ work with a wide range of scanners. If your scanner is not being recognized by WSD4HA, enable the debug option and restart your scanner. As soon as it is connected to the network, the logs will give me a hint what goes wrong.  
 If this does not help at all, we have to take our best weapon, a wireshark trace from your windows (!) 7/8/10/11. It may be filtered for your scanners IP and must contain
 - the scanners booting process (for registration)
 - half an hour later (for subscription renewal)
